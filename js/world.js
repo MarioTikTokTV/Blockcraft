@@ -142,7 +142,14 @@ function matchRecipe(grid, w) {
 const CH = 16, WH = 80, SEA = 26;
 let WTYPE = 'normal';
 let SEED = 1337;
-const chunks = new Map(); const META = new Map(); const MODS = new Map(); const TORCHES = new Map(); // Lichtquellen: key -> [Helligkeit, Reichweite]
+const chunks = new Map(); const META = new Map(); const MODS = new Map(); const TORCHES = new (class extends Map { // Lichtquellen mit Chunk-Index (schnell auch bei Lavaseen)
+  constructor() { super(); this.idx = new Map(); }
+  _c(k) { const i = k.indexOf(','), j = k.lastIndexOf(','); return ((+k.slice(0, i)) >> 4) + ',' + ((+k.slice(j + 1)) >> 4); }
+  set(k, v) { if (!this.idx) return super.set(k, v); if (!super.has(k)) { const c = this._c(k); let s = this.idx.get(c); if (!s) this.idx.set(c, s = new Set()); s.add(k); } return super.set(k, v); }
+  delete(k) { if (super.has(k)) { const s = this.idx.get(this._c(k)); if (s) s.delete(k); } return super.delete(k); }
+  clear() { super.clear(); if (this.idx) this.idx.clear(); }
+  *near(x0, z0, w) { for (let cx = x0 >> 4; cx <= (x0 + w) >> 4; cx++) for (let cz = z0 >> 4; cz <= (z0 + w) >> 4; cz++) { const s = this.idx.get(cx + ',' + cz); if (s) for (const k of s) yield [k, super.get(k)]; } }
+})(); // Lichtquellen: key -> [Helligkeit, Reichweite]
 function lightOf(id) { const l = BD[id] && BD[id].light; return Array.isArray(l) ? l : [1, 10]; }
 const ck = (cx, cz) => cx + ',' + cz;
 const pk = (x, y, z) => x + ',' + y + ',' + z;
@@ -154,9 +161,11 @@ function heightAt(x, z) {
   return Math.floor(clamp(h, 6, WH - 12));
 }
 function genChunk(cx, cz) {
-  const d = new Uint8Array(CH * CH * WH); const X = cx * CH, Z = cz * CH;
+  const d = new Uint16Array(CH * CH * WH); const X = cx * CH, Z = cz * CH;
   const I = (x, y, z) => (y * CH + z) * CH + x;
-  if (WTYPE !== 'sky') {
+  const DK = typeof dimIdx === 'function' ? dimIdx(X) : 0;
+  if (DK !== 0) dimGen(d, X, Z, I, DK);
+  else if (WTYPE !== 'sky') {
   for (let z = 0; z < CH; z++) for (let x = 0; x < CH; x++) {
     const wx = X + x, wz = Z + z, h = heightAt(wx, wz), t = biomeT(wx, wz);
     const bio = t < .42 ? 1 : t > .62 ? 2 : 0;
@@ -196,11 +205,12 @@ function genChunk(cx, cz) {
   }
   const c = { cx, cz, d, mesh: null, wmesh: null, dirty: true, hm: null, spawned: false };
   if (typeof EV !== 'undefined') EV.emit('chunkGenerated', { c, X, Z, I });
+  if (DK !== 0) for (let i = 0; i < d.length; i++) { const id = d[i]; if (!id || !BD[id].light) continue; const y = (i / (CH * CH)) | 0; if (id === 83 && (y + 1 >= WH || d[i + CH * CH] === 83 || BD[d[i + CH * CH]].opaque)) continue; TORCHES.set(pk(X + i % CH, y, Z + (((i / CH) | 0) % CH)), lightOf(id)); }
   const m = MODS.get(ck(cx, cz)); if (m) for (const k in m) { d[+k] = m[k]; if (BD[m[k]] && BD[m[k]].light) { const i = +k, x = i % CH, z = ((i / CH) | 0) % CH, y = (i / (CH * CH)) | 0; TORCHES.set(pk(X + x, y, Z + z), lightOf(m[k])); } }
   chunks.set(ck(cx, cz), c); return c;
 }
 function getChunk(cx, cz) { return chunks.get(ck(cx, cz)) || genChunk(cx, cz); }
-function getB(x, y, z) { if (y < 0) return 21; if (y >= WH) return 0; const c = chunks.get(ck(x >> 4, z >> 4)); if (!c) return 0; return c.d[(y * CH + (z & 15)) * CH + (x & 15)]; }
+function getB(x, y, z) { if (y < 0) return 0; /* unter Höhe 0 ist nur Leere – kein unsichtbarer Boden */ if (y >= WH) return 0; const c = chunks.get(ck(x >> 4, z >> 4)); if (!c) return 0; return c.d[(y * CH + (z & 15)) * CH + (x & 15)]; }
 function getM(x, y, z) { return META.get(pk(x, y, z)) || 0; }
 function markDirty(x, z) { for (let dx = -1; dx <= 1; dx++) for (let dz = -1; dz <= 1; dz++) { const c = chunks.get(ck((x + dx) >> 4, (z + dz) >> 4)); if (c) c.dirty = true; } }
 function setB(x, y, z, id, meta) {
@@ -221,8 +231,9 @@ function topAt(x, z) {
 }
 // Kollisionsboxen eines Blocks (in Blockkoordinaten 0..1)
 const DOORB = [[0, 0, 13 / 16, 1, 1, 1], [13 / 16, 0, 0, 1, 1, 1], [0, 0, 0, 1, 1, 3 / 16], [0, 0, 0, 3 / 16, 1, 1]];
-function shapeBoxes(id, m) {
+function shapeBoxes(id, m, x, y, z) {
   const b = BD[id];
+  if (b.boxFn) return b.boxFn(m || 0, x, y, z);
   switch (b.shape) {
     case 'cube': return [[0, 0, 0, 1, 1, 1]];
     case 'bed': return [[0, 0, 0, 1, 9 / 16, 1]];
@@ -237,7 +248,7 @@ function shapeBoxes(id, m) {
   }
   return null;
 }
-function collBoxes(x, y, z) { const id = getB(x, y, z); if (!BD[id].solid) return null; return shapeBoxes(id, getM(x, y, z)); }
+function collBoxes(x, y, z) { const id = getB(x, y, z); if (!BD[id].solid) return null; if (BD[id].collFn) return BD[id].collFn(getM(x, y, z), x, y, z); return shapeBoxes(id, getM(x, y, z), x, y, z); }
 
 // ===================== Mesh-Erzeugung =====================
 const FACES = [
@@ -249,18 +260,18 @@ const FACES = [
   { d: [0, 0, 1], c: [[0, 0, 1], [1, 0, 1], [0, 1, 1], [1, 1, 1]], sh: .65 }];
 const F_OF = [5, 1, 4, 0]; // facing -> Seitenindex
 const AOL = [.45, .65, .82, 1];
-function texOf(id, f, m) { const b = BD[id]; if (b.oriented && f === F_OF[m & 3]) return (m & 8) ? b.frontOn : b.front; return b.tex[f]; }
+function texOf(id, f, m) { const b = BD[id]; if (b.texM) return b.texM(m)[f]; if (b.oriented && f === F_OF[m & 3]) return (m & 8) ? b.frontOn : b.front; return b.tex[f]; }
 function isOcc(x, y, z) { const b = BD[getB(x, y, z)]; return b.opaque || b.leaves ? 1 : 0; }
 function torchLight(x, y, z, list) { let best = 0; for (const t of list) { const d = Math.abs(t[0] - x) + Math.abs(t[1] - y) + Math.abs(t[2] - z); const v = t[3] * (1 - d / t[4]); if (v > best) best = v; } return best; }
 // ---------- Lichtausbreitung (wie Minecraft): Himmelslicht + Blocklicht, Stufen 0–15 ----------
 // Feste Blöcke stoppen Licht komplett, Laub dämpft um 1, Wasser um 2 zusätzlich pro Block.
 const LR = 48, LS = LR * LR; // Rechenbereich: Chunk + 16 Blöcke Rand in jede Richtung
-const L_op = new Uint8Array(LS * 80), L_sky = new Uint8Array(LS * 80), L_blk = new Uint8Array(LS * 80), L_q = new Int32Array(LS * 80), L_att = new Uint8Array(256);
+const L_op = new Uint8Array(LS * 80), L_sky = new Uint8Array(LS * 80), L_blk = new Uint8Array(LS * 80), L_q = new Int32Array(LS * 80), L_att = new Uint8Array(4096);
 const LCURVE = []; for (let l = 0; l <= 15; l++) LCURVE[l] = l === 0 ? 0 : Math.pow(.8, 15 - l);
 function lightLevelOf(s) { return Math.max(1, Math.min(15, Math.round(s[0] * 14))); }
 function computeLight(c) {
   const X0 = c.cx * CH - 16, Z0 = c.cz * CH - 16, N = LS * WH;
-  for (let i = 0; i < 256; i++) { const b = BD[i]; L_att[i] = !b ? 0 : (b.opaque ? 255 : b.leaves ? 1 : b.shape === 'water' ? 2 : 0); }
+  for (let i = 0; i < 4096; i++) { const b = BD[i]; L_att[i] = !b ? 0 : (b.opaque ? 255 : b.leaves ? 1 : b.shape === 'water' ? 2 : 0); }
   for (let cz = -1; cz <= 1; cz++) for (let cx = -1; cx <= 1; cx++) {
     const ch = chunks.get(ck(c.cx + cx, c.cz + cz)); const ox = (cx + 1) * 16, oz = (cz + 1) * 16;
     for (let y = 0; y < WH; y++) for (let z = 0; z < 16; z++) { const ri = (y * LR + oz + z) * LR + ox, ci = (y * CH + z) * CH; for (let x = 0; x < 16; x++) L_op[ri + x] = ch ? L_att[ch.d[ci + x]] : 255; }
@@ -280,7 +291,7 @@ function computeLight(c) {
   spread(L_sky);
   // Blocklicht von Fackeln, Öfen usw.
   h = t = 0;
-  for (const [k, s] of TORCHES) { const p = k.split(','); const x = +p[0] - X0, y = +p[1], z = +p[2] - Z0; if (x < 0 || z < 0 || x >= LR || z >= LR || y < 0 || y >= WH) continue; const i = (y * LR + z) * LR + x, lv = lightLevelOf(s); if (lv > L_blk[i]) { L_blk[i] = lv; Q[t] = i; t = (t + 1) % QN; } }
+  for (const [k, s] of TORCHES.near(X0, Z0, LR)) { const p = k.split(','); const x = +p[0] - X0, y = +p[1], z = +p[2] - Z0; if (x < 0 || z < 0 || x >= LR || z >= LR || y < 0 || y >= WH) continue; const i = (y * LR + z) * LR + x, lv = lightLevelOf(s); if (lv > L_blk[i]) { L_blk[i] = lv; Q[t] = i; t = (t + 1) % QN; } }
   spread(L_blk);
   // eigenes Lichtfeld des Chunks für Spawn-Regeln speichern
   if (!c.light) c.light = new Uint8Array(CH * CH * WH);
@@ -308,7 +319,7 @@ function buildChunk(c) {
   for (let y = 0; y < WH; y++) for (let lz = 0; lz < CH; lz++) for (let lx = 0; lx < CH; lx++) {
     const id = c.d[(y * CH + lz) * CH + lx]; if (!id) continue; const b = BD[id]; if (!b || b.model) continue; const x = X + lx, z = Z + lz;
     if (b.shape === 'cube') {
-      const m = b.oriented || b.metaTex ? getM(x, y, z) : 0;
+      const m = b.oriented || b.metaTex || b.texM ? getM(x, y, z) : 0;
       for (let f = 0; f < 6; f++) {
         const F = FACES[f], d = F.d; const nx = x + d[0], ny = y + d[1], nz = z + d[2]; const nid = getB(nx, ny, nz); const nb = BD[nid];
         if (nb.opaque || (b.cullSelf && nid === id)) continue;
@@ -323,26 +334,44 @@ function buildChunk(c) {
         quad(P, U, L, IX, cs, uv, li, ao[0] + ao[3] > ao[1] + ao[2]);
       }
     } else if (b.shape === 'water') {
-      const up = getB(x, y + 1, z); const top = up === 22 ? 1 : .88;
+      // Flüssigkeit wie in Minecraft: Höhe je Ecke = gewichteter Mittelwert der 4 angrenzenden Blöcke -> schräge Oberfläche
+      const fh = (xx, yy, zz) => { if (getB(xx, yy, zz) !== id) return -1; if (getB(xx, yy + 1, zz) === id) return 1; const mm = getM(xx, yy, zz); if (mm & 8) return .89; const lv = mm & 7; return lv === 0 ? .89 : .89 * (8 - lv) / 8; };
+      const ch = (cx, cz) => { let s = 0, n = 0; for (let dz = -1; dz <= 0; dz++) for (let dx = -1; dx <= 0; dx++) { const bx = cx + dx, bz = cz + dz; if (getB(bx, y + 1, bz) === id) return 1; const t = getB(bx, y, bz);
+          if (t === id) { const hh = fh(bx, y, bz); const src = !(getM(bx, y, bz) & 7) && !(getM(bx, y, bz) & 8); const wgt = src || hh >= .8 ? 10 : 1; s += hh * wgt; n += wgt; } else if (!BD[t].solid) n += 1; }
+        return n ? s / n : .89; };
+      const H = [ch(x, z), ch(x + 1, z), ch(x, z + 1), ch(x + 1, z + 1)]; // (0,0) (1,0) (0,1) (1,1)
+      const hAt = (cx, cz) => H[cx + cz * 2];
+      const isL = id !== 22; const [sky, tor0] = LT(x, y, z); const tor = isL ? 1 : tor0;
+      const still = isL ? T.lava : T.water, flow = isL ? T.lava_flow : T.water_flow;
+      const AP = isL ? P : wP, AU = isL ? U : wU, AL = isL ? L : wL, AI = isL ? IX : wI;
+      const gx = (H[1] + H[3]) - (H[0] + H[2]), gz = (H[2] + H[3]) - (H[0] + H[1]); const sloped = Math.abs(gx) + Math.abs(gz) > .02;
+      // Fließrichtung = bergab; die Textur läuft entlang dieser Richtung
+      const dir = !sloped ? -1 : Math.abs(gx) > Math.abs(gz) ? (gx < 0 ? 0 : 1) : (gz < 0 ? 2 : 3);
+      const topUV = (lx, lz) => { const tt = dir < 0 ? still : flow; let u, v; if (dir === 0) { u = lz; v = 1 - lx; } else if (dir === 1) { u = 1 - lz; v = lx; } else if (dir === 2) { u = lx; v = 1 - lz; } else if (dir === 3) { u = 1 - lx; v = lz; } else { u = lx; v = lz; }
+        u = clamp(u, .002, .998); v = clamp(v, .002, .998); return [((tt % ATL) + u) / ATL, 1 - (Math.floor(tt / ATL) + 1 - v) / ATL]; };
       for (let f = 0; f < 6; f++) {
-        const F = FACES[f], d = F.d; const nid = getB(x + d[0], y + d[1], z + d[2]); if (nid === 22 || (BD[nid].opaque && f !== 3)) continue; if (f === 3 && up === 22) continue;
-        const cs = [], uv = [], li = []; const [sky, tor] = LT(x, y, z);
-        for (const cp of F.c) { const ly = cp[1] ? top : 0; cs.push([x + cp[0], y + ly, z + cp[2]]); uv.push(uvOf(T.water, f, cp[0], ly, cp[2])); li.push([F.sh, sky, tor]); }
-        quad(wP, wU, wL, wI, cs, uv, li, false);
+        const F = FACES[f], d = F.d; const nx = x + d[0], ny = y + d[1], nz = z + d[2]; const nid = getB(nx, ny, nz);
+        if (f === 3) { if (nid === id) continue; const cs = [], uv = [], li = []; for (const cp of F.c) { cs.push([x + cp[0], y + hAt(cp[0], cp[2]), z + cp[2]]); uv.push(topUV(cp[0], cp[2])); li.push([F.sh, sky, tor]); } quad(AP, AU, AL, AI, cs, uv, li, false); continue; }
+        if (f === 2) { if (nid === id || BD[nid].opaque) continue; const cs = [], uv = [], li = []; for (const cp of F.c) { cs.push([x + cp[0], y, z + cp[2]]); uv.push(uvOf(still, f, cp[0], 0, cp[2])); li.push([F.sh, sky, tor]); } quad(AP, AU, AL, AI, cs, uv, li, false); continue; }
+        if (BD[nid].opaque) continue; let lo = 0;
+        if (nid === id) { const nh = fh(nx, ny, nz); lo = nh; let hi = 0; for (const cp of F.c) if (cp[1]) hi = Math.max(hi, hAt(cp[0], cp[2])); if (nh >= hi - .01) continue; }
+        const cs = [], uv = [], li = [];
+        for (const cp of F.c) { const ly = cp[1] ? hAt(cp[0], cp[2]) : lo; cs.push([x + cp[0], y + ly, z + cp[2]]); uv.push(uvOf(flow, f, cp[0], ly, cp[2])); li.push([F.sh, sky, tor]); }
+        quad(AP, AU, AL, AI, cs, uv, li, false);
       }
     } else {
       const m = getM(x, y, z); const [sky, tor] = LT(x, y, z);
       if (b.shape === 'cross') { const t = b.texFor ? b.texFor(m) : b.tex[0], u0 = (t % ATL) / ATL + .001, u1 = (t % ATL + 1) / ATL - .001, v0 = 1 - (Math.floor(t / ATL) + 1) / ATL + .001, v1 = 1 - Math.floor(t / ATL) / ATL - .001;
         const Lt = [1, sky, tor]; for (const [ax, az, bx2, bz2] of [[.15, .15, .85, .85], [.85, .15, .15, .85]]) { const cs = [[x + ax, y, z + az], [x + bx2, y, z + bz2], [x + ax, y + .9, z + az], [x + bx2, y + .9, z + bz2]]; const uv = [[u0, v0], [u1, v0], [u0, v1], [u1, v1]]; quad(P, U, L, IX, cs, uv, [Lt, Lt, Lt, Lt], false); quad(P, U, L, IX, [cs[1], cs[0], cs[3], cs[2]], [uv[1], uv[0], uv[3], uv[2]], [Lt, Lt, Lt, Lt], false); } }
       else if (b.shape === 'torch') box(x, y, z, [7 / 16, 0, 7 / 16, 9 / 16, 10 / 16, 9 / 16], b.tex, sky, Math.max(tor, 1));
-      else for (const bx of shapeBoxes(id, m)) {
-        let t6 = b.tex;
+      else for (const bx of shapeBoxes(id, m, x, y, z)) {
+        let t6 = b.texM ? b.texM(m, bx) : b.tex;
         if (b.shape === 'bed') t6 = [T.bed_side, T.bed_side, T.oak_planks, T.bed_top, T.bed_side, T.bed_side];
         const cull = b.shape === 'pane' || b.shape === 'door' ? null : null;
         box(x, y, z, bx, t6, sky, tor, cull);
       }
     }
   }
-  const mk = (p, u, l, i) => { if (!i.length) return null; const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(p, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(u, 2)); g.setAttribute('light', new THREE.Float32BufferAttribute(l, 3)); g.setIndex(i); g.computeBoundingSphere(); return g; };
+  const mk = (p, u, l, i) => { if (!i.length) return null; for (let q = 0; q < p.length; q += 3) { p[q] -= X; p[q + 2] -= Z; } const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(p, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(u, 2)); g.setAttribute('light', new THREE.Float32BufferAttribute(l, 3)); g.setIndex(i); g.computeBoundingSphere(); return g; };
   return [mk(P, U, L, IX), mk(wP, wU, wL, wI)];
 }

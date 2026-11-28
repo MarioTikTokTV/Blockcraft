@@ -81,13 +81,13 @@ Blockwelt.mod({ id: 'exnihilo', name: 'Ex Nihilo – Kern', version: '1.0', auth
   const persist = () => { if (dirty) { st.set(wkey(), { s: [...S], b: [...B], inf: Blockwelt.exn && Blockwelt.exn.INF ? [...Blockwelt.exn.INF] : [] }); dirty = false; } };
   addEventListener('beforeunload', persist);
   const lam = c => new T3.MeshLambertMaterial({ color: new T3.Color(c[0] / 255, c[1] / 255, c[2] / 255) });
-  const M = { compost: lam([90, 110, 50]), water: new T3.MeshLambertMaterial({ color: 0x3a6ad8, transparent: true, opacity: .8 }), liner: new T3.MeshLambertMaterial({ color: 0x5a4024, side: T3.BackSide }) };
+  const M = { compost: lam([90, 110, 50]), water: new T3.MeshLambertMaterial({ color: 0x3a6ad8, transparent: true, opacity: .8 }), witch: new T3.MeshLambertMaterial({ color: 0x4a1a6a, transparent: true, opacity: .85, emissive: 0x200830 }), liner: new T3.MeshLambertMaterial({ color: 0x5a4024, side: T3.BackSide }) };
   function visual(k) {
     (vis.get(k) || []).forEach(m => api.scene.remove(m)); const out = []; const [x, y, z] = k.split(',').map(Number);
     if (S.has(k)) { const s = S.get(k); if (s.in) { const m = new T3.Mesh(blockGeo(s.in, 1), blockLambert); const hh = .3 * (1 - s.p) + .04; m.scale.set(.84, hh, .84); m.position.set(x + .5, y + 1 + hh / 2, z + .5); out.push(m); } }
     if (B.has(k)) { const b = B.get(k); const liner = new T3.Mesh(new T3.BoxGeometry(.82, .94, .82), M.liner); liner.position.set(x + .5, y + .47, z + .5); out.push(liner);
-      const lvl = b.mode === 'compost' ? b.v : b.mode === 'water' ? b.v : (b.mode === 'dirt' || b.mode === 'clay') ? 1 : 0;
-      if (lvl > 0) { const mat = b.mode === 'water' ? M.water : b.mode === 'compost' ? M.compost : blockLambert; const g = (b.mode === 'dirt' || b.mode === 'clay') ? blockGeo(b.mode === 'dirt' ? 2 : 33, 1) : new T3.BoxGeometry(1, 1, 1); const m = new T3.Mesh(g, mat); const hh = .86 * lvl; m.scale.set(.8, hh, .8); m.position.set(x + .5, y + .06 + hh / 2, z + .5); out.push(m); } }
+      const lvl = b.mode === 'compost' ? b.v : b.mode === 'water' ? b.v : b.mode === 'witch' ? 1 : (b.mode === 'dirt' || b.mode === 'clay' || b.mode === 'soulsand') ? 1 : 0;
+      if (lvl > 0) { const mat = b.mode === 'water' ? M.water : b.mode === 'witch' ? M.witch : b.mode === 'compost' ? M.compost : blockLambert; const g = (b.mode === 'dirt' || b.mode === 'clay' || b.mode === 'soulsand') ? blockGeo(b.mode === 'dirt' ? 2 : b.mode === 'clay' ? 33 : 87, 1) : new T3.BoxGeometry(1, 1, 1); const m = new T3.Mesh(g, mat); const hh = .86 * lvl; m.scale.set(.8, hh, .8); m.position.set(x + .5, y + .06 + hh / 2, z + .5); out.push(m); } }
     out.forEach(m => api.scene.add(m)); vis.set(k, out);
   }
   const bar = api.ui.hud('exnBar', 'left:50%;top:calc(50% + 40px);transform:translateX(-50%);font-size:15px;color:#fff;text-shadow:1px 1px 0 #000;background:rgba(0,0,0,.35);padding:2px 10px;display:none');
@@ -116,14 +116,20 @@ Blockwelt.mod({ id: 'exnihilo', name: 'Ex Nihilo – Kern', version: '1.0', auth
   // ---------- Fass ----------
   function useBarrel(e) {
     const k = pk(e.x, e.y, e.z); const b = B.get(k) || { mode: 'empty', v: 0, t: 0 }; B.set(k, b); const hs = held(); const id = hs ? hs.id : 0;
-    if (b.mode === 'dirt' || b.mode === 'clay') { const out = b.mode === 'dirt' ? 2 : 33; giveItem(out, 1); api.emit('exn:' + b.mode, {}); b.mode = 'empty'; b.v = 0; say(b.mode === 'empty' ? IT[out].name + ' entnommen' : ''); api.sound('pop', e, .6); }
+    if (b.mode === 'dirt' || b.mode === 'clay' || b.mode === 'soulsand') { const out = b.mode === 'dirt' ? 2 : b.mode === 'clay' ? 33 : 87; giveItem(out, 1); api.emit('exn:' + b.mode, {}); b.mode = 'empty'; b.v = 0; say(b.mode === 'empty' ? IT[out].name + ' entnommen' : ''); api.sound('pop', e, .6); }
     else if ((b.mode === 'empty' || b.mode === 'compost') && COMPOST[id]) { if (b.v >= 1) { say('Kompost reift …'); return; } b.mode = 'compost'; b.v = Math.min(1, b.v + COMPOST[id]); take(); particles(e.x + .5, e.y + 1, e.z + .5, [.4, .6, .2], 3, .3, 1); api.sound('place', e, .5, 1, 'grass'); if (b.v >= 1) b.t = 6; say('Kompost: ' + Math.round(b.v * 100) + ' %'); }
-    else if (b.mode === 'empty' && id === I.b1) { b.mode = 'water'; b.v = 1; player.inv[player.sel] = { id: I.b0, n: 1 }; updHotbar(); heldUpdate(); api.sound('splash', e, .6); say('Fass mit Wasser gefüllt'); }
-    else if (b.mode === 'water' && b.v >= 1 && id === I.b0) { b.mode = 'empty'; b.v = 0; if (hs.n > 1) { hs.n--; giveItem(I.b1, 1); } else player.inv[player.sel] = { id: I.b1, n: 1 }; updHotbar(); heldUpdate(); api.sound('splash', e, .6); say('Wasser abgefüllt'); }
+    else if (b.mode === 'empty' && (id === I.b1 || id === ITKEY.wassereimer_eisen)) { b.mode = 'water'; b.v = 1; player.inv[player.sel] = { id: id === I.b1 ? I.b0 : ITKEY.eimer, n: 1 }; updHotbar(); heldUpdate(); api.sound('splash', e, .6); say('Fass mit Wasser gefüllt'); }
+    else if (b.mode === 'water' && b.v >= 1 && (id === I.b0 || id === ITKEY.eimer)) { const full = id === I.b0 ? I.b1 : ITKEY.wassereimer_eisen; b.mode = 'empty'; b.v = 0; if (hs.n > 1) { hs.n--; giveItem(full, 1); } else player.inv[player.sel] = { id: full, n: 1 }; updHotbar(); heldUpdate(); api.sound('splash', e, .6); say('Wasser abgefüllt'); }
     else if (b.mode === 'water' && b.v >= 1 && id === DUST) { take(); b.mode = 'clay'; api.sound('place', e, .6, 1, 'dirt'); say('Staub + Wasser = Ton'); }
-    else say(b.mode === 'water' ? 'Wasser: ' + Math.round(b.v * 100) + ' %' + (b.v >= 1 ? ' – mit Holzeimer abfüllen oder Staub hineinwerfen' : ' (füllt sich bei Regen unter freiem Himmel)') : b.mode === 'compost' ? 'Kompost: ' + Math.round(b.v * 100) + ' %' : 'Leeres Fass: Laub, Setzlinge oder Essen kompostieren · bei Regen sammelt es unter freiem Himmel Wasser');
+    else if (b.mode === 'water' && b.v >= 1 && id && id === ITKEY.pilzsporen) { take(); b.mode = 'witch'; api.sound('splash', e, .7, .6); particles(e.x + .5, e.y + 1, e.z + .5, [.5, .2, .7], 12, .3, 1.5); say('Die Sporen verwandeln das Wasser in Hexenwasser!'); api.emit('exn:witch', {}); }
+    else if (b.mode === 'witch' && id === 5) { take(); b.mode = 'soulsand'; api.sound('place', e, .6, 1, 'sand'); say('Hexenwasser + Sand = Seelensand'); }
+    else if (b.mode === 'witch' && id === ITKEY.wassereimer_eisen) { say('Hexenwasser: Wirf Sand hinein, um Seelensand zu erhalten'); }
+    else say(b.mode === 'witch' ? 'Hexenwasser – Sand hineinwerfen ergibt Seelensand' : b.mode === 'water' ? 'Wasser: ' + Math.round(b.v * 100) + ' %' + (b.v >= 1 ? ' – mit Holzeimer abfüllen oder Staub hineinwerfen' : ' (füllt sich bei Regen unter freiem Himmel)') : b.mode === 'compost' ? 'Kompost: ' + Math.round(b.v * 100) + ' %' : 'Leeres Fass: Laub, Setzlinge oder Essen kompostieren · bei Regen sammelt es unter freiem Himmel Wasser');
     visual(k); dirty = true;
   }
+  // Jedes Fass von Anfang an kennen (auch ohne Rechtsklick), damit es bei Regen Wasser sammelt
+  api.on('blockSet', e => { if (e.id === BARREL) { const k = pk(e.x, e.y, e.z); if (!B.has(k)) { B.set(k, { mode: 'empty', v: 0, t: 0 }); visual(k); dirty = true; } } });
+  api.on('worldStart', () => { for (const [c2, mm] of MODS) { const [cx, cz] = c2.split(',').map(Number); for (const i in mm) if (mm[i] === BARREL) { const ii = +i, k = pk(cx * 16 + ii % 16, (ii / 256) | 0, cz * 16 + (((ii / 16) | 0) % 16)); if (!B.has(k)) { B.set(k, { mode: 'empty', v: 0, t: 0 }); visual(k); } } } });
   // ---------- Ticks: Kompost reift, Regenwasser ----------
   let tickT = 0;
   api.on('tick', dt => {
@@ -131,7 +137,7 @@ Blockwelt.mod({ id: 'exnihilo', name: 'Ex Nihilo – Kern', version: '1.0', auth
     tickT -= dt; if (tickT > 0) return; tickT = .5;
     for (const [k, b] of B) { const [x, y, z] = k.split(',').map(Number); if (Math.abs(x - player.p.x) > 80 || Math.abs(z - player.p.z) > 80) continue; let ch = false;
       if (b.mode === 'compost' && b.v >= 1) { b.t -= .5; if (b.t <= 0) { b.mode = 'dirt'; ch = true; api.sound('place', { x, y, z }, .4, 1, 'dirt'); } }
-      if ((b.mode === 'empty' || (b.mode === 'water' && b.v < 1)) && WEATHER.rain && topAt(x, z) <= y) { b.mode = 'water'; b.v = Math.min(1, b.v + .5 / 60); ch = true; } // nur bei Regen unter freiem Himmel
+      if ((b.mode === 'empty' || (b.mode === 'water' && b.v < 1)) && WEATHER.rain && underOpenSky(x, y, z)) { b.mode = 'water'; b.v = Math.min(1, b.v + .5 / 60); ch = true; } // nur bei Regen unter freiem Himmel
       if (ch) { visual(k); dirty = true; } }
   });
   // ---------- Hammer & Hirtenstab ----------
@@ -141,16 +147,16 @@ Blockwelt.mod({ id: 'exnihilo', name: 'Ex Nihilo – Kern', version: '1.0', auth
     const s = held(); if (s && IT[s.id].tool && IT[s.id].tool.type === 'crook' && BD[e.id] && BD[e.id].leaves && player.gm === 0) { const sap = e.id === 12 ? 43 : 42; if (Math.random() < .35) spawnDrop(sap, 1, e.x + .5, e.y + .3, e.z + .5); if (Math.random() < .2) spawnDrop(sap, 1, e.x + .5, e.y + .3, e.z + .5); if (e.id === 9 && Math.random() < .08) spawnDrop(143, 1, e.x + .5, e.y + .3, e.z + .5); if (Math.random() < .03) spawnDrop(I.worm, 1, e.x + .5, e.y + .3, e.z + .5); useDurability(s); }
     const k = pk(e.x, e.y, e.z);
     if (e.id === SIEVE && S.has(k)) { const s2 = S.get(k); if (s2.mesh) spawnDrop(s2.mesh, 1, e.x + .5, e.y + .5, e.z + .5); if (s2.in) spawnDrop(s2.in, 1, e.x + .5, e.y + .5, e.z + .5); S.delete(k); }
-    if (e.id === BARREL && B.has(k)) { const b = B.get(k); if (b.mode === 'dirt') spawnDrop(2, 1, e.x + .5, e.y + .5, e.z + .5); if (b.mode === 'clay') spawnDrop(33, 1, e.x + .5, e.y + .5, e.z + .5); B.delete(k); }
+    if (e.id === BARREL && B.has(k)) { const b = B.get(k); if (b.mode === 'dirt') spawnDrop(2, 1, e.x + .5, e.y + .5, e.z + .5); if (b.mode === 'clay') spawnDrop(33, 1, e.x + .5, e.y + .5, e.z + .5); if (b.mode === 'soulsand') spawnDrop(87, 1, e.x + .5, e.y + .5, e.z + .5); B.delete(k); }
     if (vis.has(k)) { vis.get(k).forEach(m => api.scene.remove(m)); vis.delete(k); } dirty = true;
   });
   // ---------- Holzeimer: Wasser schöpfen und ausgießen ----------
   api.on('useItem', e => {
     const s = held(); if (!s || (s.id !== I.b0 && s.id !== I.b1) || player.gm === 2) return;
     const o = eye(), d = fwd();
-    if (s.id === I.b0) { for (let t = .5; t < 5; t += .25) { const x = Math.floor(o.x + d.x * t), y = Math.floor(o.y + d.y * t), z = Math.floor(o.z + d.z * t); const b = api.world.get(x, y, z); if (b === 22) { api.world.set(x, y, z, 0); if (s.n > 1) { s.n--; giveItem(I.b1, 1); } else player.inv[player.sel] = { id: I.b1, n: 1 }; updHotbar(); heldUpdate(); sfx('splash', null, .6); return; } if (b && BD[b].opaque) return; } return; }
+    if (s.id === I.b0) { for (let t = .5; t < 5; t += .25) { const x = Math.floor(o.x + d.x * t), y = Math.floor(o.y + d.y * t), z = Math.floor(o.z + d.z * t); const b = api.world.get(x, y, z); if (b === 83) { say('Lava würde den Holzeimer verbrennen'); return; } if (b === 22 && getM(x, y, z) !== 0) return; if (b === 22) { api.world.set(x, y, z, 0); if (s.n > 1) { s.n--; giveItem(I.b1, 1); } else player.inv[player.sel] = { id: I.b1, n: 1 }; updHotbar(); heldUpdate(); sfx('splash', null, .6); return; } if (b && BD[b].opaque) return; } return; }
     if (!e.target) return; const x = e.target.x + e.target.n[0], y = e.target.y + e.target.n[1], z = e.target.z + e.target.n[2];
-    if (api.world.get(x, y, z) !== 0) return; api.world.set(x, y, z, 22); if (player.gm !== 1) { player.inv[player.sel] = { id: I.b0, n: 1 }; updHotbar(); heldUpdate(); } sfx('splash', { x, y, z }, .7); api.emit('exn:water', {});
+    const cur = api.world.get(x, y, z); if (cur !== 0 && !(cur === 22 && getM(x, y, z) !== 0)) return; if (typeof dimKind === 'function' && dimKind(x) === 'nether') { particles(x + .5, y + .5, z + .5, [.7, .7, .7], 8, .4, 1); sfx('fire', { x, y, z }, .8); } else api.world.set(x, y, z, 22); if (player.gm !== 1) { player.inv[player.sel] = { id: I.b0, n: 1 }; updHotbar(); heldUpdate(); } sfx('splash', { x, y, z }, .7); api.emit('exn:water', {});
   });
   // ---------- Start-Insel ohne Erzgenerator ----------
   api.on('islandCreated', e => { if (api.world.get(e.ox, e.Y, e.oz + 5) === 41) api.world.set(e.ox, e.Y, e.oz + 5, 1); });

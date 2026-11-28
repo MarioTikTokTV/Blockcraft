@@ -113,6 +113,7 @@ h1{font-size:clamp(44px,8vw,76px);line-height:1;margin:0 0 4px;color:#fff;text-s
       <h1>BLOCKWELT</h1><p class="sub">Baue, grabe, überlebe die Nacht. <span id="bwVer" style="opacity:.6;font-size:12px"></span></p>
       <button class="btn go" id="bPlay">Spielen</button>
       <button class="btn" id="bNew">Neue Welt erzeugen …</button>
+      <button class="btn" id="bSet">⚙ Einstellungen &amp; Tasten  ( . )</button>
       <div id="nwPanel" hidden style="background:rgba(0,0,0,.25);padding:8px 12px">
         <div class="row"><label for="nwType">Welttyp</label><select id="nwType" class="tin dark"><option value="normal">Normale Welt</option><option value="sky">Skyblock (Insel im Himmel)</option></select></div>
         <div class="row"><label for="nwGm">Spielmodus</label><select id="nwGm" class="tin dark"><option value="0">Überleben</option><option value="1">Kreativ</option><option value="2">Abenteuer</option><option value="3">Zuschauer</option></select></div>
@@ -126,7 +127,7 @@ h1{font-size:clamp(44px,8vw,76px);line-height:1;margin:0 0 4px;color:#fff;text-s
       <div class="sec"><h2>Multiplayer</h2>
         <div class="row"><label for="mpName">Dein Name</label><input id="mpName" class="tin dark" maxlength="16"></div>
         <div class="row3"><button class="btn go" id="bHost">Server hosten</button><label class="chk"><input type="checkbox" id="mpCheats"> Cheats für Gäste</label></div>
-        <div class="row3"><input id="mpCode" class="tin dark" maxlength="6" placeholder="Code, z. B. K7P2QX" style="text-transform:uppercase;flex:1"><button class="btn" id="bJoin">Beitreten</button></div>
+        <div class="row3"><input id="mpCode" class="tin dark" maxlength="6" placeholder="Code, z. B. K7P3QX" style="text-transform:uppercase;flex:1"><button class="btn" id="bJoin">Beitreten</button></div>
         <p id="mpStatus" class="hint">Der Host spielt seine eigene Welt (auch Skyblock mit Economy). Freunde treten mit dem Code bei.</p>
         <button class="btn" id="bLeave" hidden>Server verlassen / beenden</button>
       </div>
@@ -161,15 +162,16 @@ h1{font-size:clamp(44px,8vw,76px);line-height:1;margin:0 0 4px;color:#fff;text-s
 <div id="gui" class="ov" style="display:none;background:rgba(0,0,0,.45)"></div>
 <div id="cur"></div><div id="tip"></div>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
-<script>window.BW_V='1795898398';addEventListener('DOMContentLoaded',()=>{const e=document.getElementById('bwVer');if(e)e.textContent='Version 28.11. 21:39'})</script>
-<script src="js/tex.js?v=1795898398"></script>
-<script src="js/world.js?v=1795898398"></script>
-<script src="js/ent.js?v=1795898398"></script>
-<script src="js/ext.js?v=1795898398"></script>
-<script src="js/net.js?v=1795898398"></script>
-<script src="js/main.js?v=1795898398"></script>
-<script src="js/mobile.js?v=1795898398"></script>
-<script src="js/fluids.js?v=1795898398"></script>
-<script src="js/dims.js?v=1795898398"></script>
-<script src="js/modloader.js?v=1795898398"></script>
+<script>window.BW_V='1795899461';addEventListener('DOMContentLoaded',()=>{const e=document.getElementById('bwVer');if(e)e.textContent='Version 28.11. 21:57'})</script>
+<script src="js/tex.js?v=1795899461"></script>
+<script src="js/world.js?v=1795899461"></script>
+<script src="js/ent.js?v=1795899461"></script>
+<script src="js/ext.js?v=1795899461"></script>
+<script src="js/net.js?v=1795899461"></script>
+<script src="js/main.js?v=1795899461"></script>
+<script src="js/keys.js?v=1795899461"></script>
+<script src="js/mobile.js?v=1795899461"></script>
+<script src="js/fluids.js?v=1795899461"></script>
+<script src="js/dims.js?v=1795899461"></script>
+<script src="js/modloader.js?v=1795899461"></script>
 </body></html>

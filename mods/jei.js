@@ -79,10 +79,11 @@ Blockwelt.mod({ id: 'jei', name: 'Rezeptbuch (JEI)', version: '1.0', author: 'Bl
     else if ((el = t.closest('[data-id]'))) id = +el.dataset.id;
     hover = id;
   });
+  KB.add('jei:buch', 'Rezeptbuch öffnen', 'KeyJ', 'Mods'); KB.add('jei:rezept', 'Rezept des Gegenstands unter der Maus', 'KeyR', 'Im Inventar', 'gui'); KB.add('jei:verwendung', 'Verwendungen des Gegenstands unter der Maus', 'KeyU', 'Im Inventar', 'gui');
   addEventListener('keydown', e => {
     if (e.target && /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName)) return;
-    if (gui && (e.code === 'KeyR' || e.code === 'KeyU') && hover) { e.preventDefault(); show(hover, e.code === 'KeyR' ? 'R' : 'U'); }
-    else if (e.code === 'KeyJ' && running && !chatOpen && player.alive) { if (gui && gui.type === 'jei') { view = null; closeGui(); } else if (!gui) { view = null; search = ''; show(held() ? held().id : 1, 'R'); } }
+    if (gui && (KB.is(e, 'jei:rezept') || KB.is(e, 'jei:verwendung')) && hover) { e.preventDefault(); show(hover, KB.is(e, 'jei:rezept') ? 'R' : 'U'); }
+    else if (KB.is(e, 'jei:buch') && running && !chatOpen && player.alive) { if (gui && gui.type === 'jei') { view = null; closeGui(); } else if (!gui) { view = null; search = ''; show(held() ? held().id : 1, 'R'); } }
     else if (e.code === 'Escape' && gui && gui.type === 'jei' && view && view.prev) { e.stopImmediatePropagation(); }
   });
   api.command({ name: 'rezept', aliases: ['recipe', 'jei'], usage: '<gegenstand>', desc: 'Rezept im Rezeptbuch anzeigen', cheat: false, complete: () => itemKeys(), run(a) { const id = a[0] ? itemArg(a.join('_')) : (held() ? held().id : 1); closeChatSoon(() => show(id, 'R')); } });

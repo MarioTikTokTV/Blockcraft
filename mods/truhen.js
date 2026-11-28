@@ -48,4 +48,12 @@ Blockwelt.mod({ id: 'truhen', name: 'Truhen', version: '1.0', author: 'Blockwelt
   const persist = () => { if (dirty) { st.set(key(), [...CHEST]); dirty = false; } };
   api.on('tick', dt => { saveT -= dt; if (saveT < 0) { saveT = 5; persist(); } });
   addEventListener('beforeunload', persist);
+  // Schnittstelle: andere Mods (z. B. automatisches Sieb) können Truhen befüllen und leeren
+  Blockwelt.truhen = {
+    slots(x, y, z) { if (api.world.get(x, y, z) !== CH) return null; const k = pk(x, y, z); if (!CHEST.has(k)) CHEST.set(k, Array(27).fill(null)); return CHEST.get(k); },
+    add(x, y, z, id, n = 1) { const a = this.slots(x, y, z); if (!a) return n; const max = (IT[id] && IT[id].stack) || 64;
+      for (let i = 0; i < 27 && n > 0; i++) { const s = a[i]; if (s && s.id === id && !s.e && s.n < max) { const t = Math.min(n, max - s.n); s.n += t; n -= t; } }
+      for (let i = 0; i < 27 && n > 0; i++) if (!a[i]) { const t = Math.min(n, max); a[i] = { id, n: t }; n -= t; } dirty = true; if (gui && gui.type === 'chest') renderGui(); return n; },
+    take(x, y, z, test) { const a = this.slots(x, y, z); if (!a) return 0; for (let i = 0; i < 27; i++) { const s = a[i]; if (s && test(s.id)) { const id = s.id; s.n--; if (!s.n) a[i] = null; dirty = true; if (gui && gui.type === 'chest') renderGui(); return id; } } return 0; }
+  };
 });

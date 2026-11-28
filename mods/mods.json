@@ -6,19 +6,26 @@
     "moreblocks.js",
     "farming.js",
     "xp.js",
+    "kreaturen.js",
     "ruestung.js",
     "verzaubern.js",
     "dorfbewohner.js",
+    "bauen.js",
+    "redstone.js",
+    "kabel.js",
     "minimap.js",
     "infohud.js",
     "waypoints.js",
+    "teams.js",
     "veinminer.js",
     "leafdecay.js",
     "ultimine.js",
     "zoom.js",
     "sortinv.js",
     "deathpoint.js",
-    "twerk.js"
+    "twerk.js",
+    "bosse.js",
+    "abenteuer.js"
   ],
   "packs": {
     "exnihilo": {
@@ -27,6 +34,8 @@
       "world": "sky",
       "mods": [
         "exnihilo/exnihilo.js",
+        "exnihilo/tiegel.js",
+        "exnihilo/ausbau.js",
         "exnihilo/quests.js"
       ]
     }

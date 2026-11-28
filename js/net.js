@@ -8,11 +8,12 @@ const NET = {
   tr: null, clients: {}, players: {}, bq: [], bqT: 0, posT: 0, plT: 0, timeT: 0, reqs: {}, rq: 1, hostName: '',
   // ---------- Transport ----------
   async transport() {
-    if (window.claude && window.claude.use) { try { const room = await Promise.race([window.claude.use('room'), new Promise(r => setTimeout(() => r(null), 6000))]); if (room) return new RoomTransport(room); } catch (e) { } }
+    const own = !(/(^|\.)(claude\.ai|claudeusercontent\.com|anthropic\.com)$/i.test(location.hostname) || location.origin === 'null');
+    if ((!own || window.BW_TEST_ROOM) && window.claude && window.claude.use) { try { const room = await Promise.race([window.claude.use('room'), new Promise(r => setTimeout(() => r(null), 6000))]); if (room) return new RoomTransport(room); } catch (e) { } }
     return new PeerTransport();
   },
   async startHost(guestCheats) {
-    const code = Array.from({ length: 6 }, () => 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'[Math.floor(Math.random() * 32)]).join('');
+    const code = Array.from({ length: 6 }, () => 'ACDEFHJKLMNPQRTUVWXY3479'[Math.floor(Math.random() * 24)]).join('');
     this.tr = await this.transport(); this.tr.onmsg = (from, m) => this.onHostMsg(from, m); this.tr.onleave = id => this.dropClient(id);
     await this.tr.host(code); this.code = code; this.active = this.host = true; this.client = false; this.guestCheats = !!guestCheats; this.clients = {}; this.players = {}; this.hostName = myName();
     sysMsg('Server gestartet! Code: ' + code + '  – Freunde geben ihn unter „Multiplayer → Beitreten“ ein.'); showNetBadge(); return code;
@@ -50,12 +51,13 @@ const NET = {
     if (!c) return;
     switch (m.t) {
       case 'pos': if (Array.isArray(m.p) && m.p.length === 5 && m.p.every(Number.isFinite)) { c.p = m.p; c.gm = m.gm | 0; } break;
-      case 'b': if (Array.isArray(m.l)) { for (const b of m.l.slice(0, 5000)) this.applyBlock(b, c.name); this.broadcast({ t: 'b', l: m.l }, from); } break;
+      case 'b': if (Array.isArray(m.l)) { const ok = [], back = []; for (const b of m.l.slice(0, 5000)) { if (Array.isArray(b) && b.length >= 5 && !EV.emit('netBlockCheck', { x: b[0], y: b[1], z: b[2], id: b[3], by: c.name })) { back.push([b[0], b[1], b[2], getB(b[0], b[1], b[2]), getM(b[0], b[1], b[2]) || 0]); continue; } this.applyBlock(b, c.name); ok.push(b); } if (ok.length) this.broadcast({ t: 'b', l: ok }, from); if (back.length) this.sendTo(from, { t: 'b', l: back }); } break;
       case 'chat': { const text = String(m.text || '').slice(0, 256); if (!EV.emit('chat', { text, from: c.name })) break; const line = m.raw ? text : '<' + c.name + '> ' + text; addChat(line); this.broadcast({ t: 'chat', line }); break; }
       case 'pm': { const text = String(m.text || '').slice(0, 256); if (String(m.to).toLowerCase() === myName().toLowerCase()) { addChat('[' + c.name + ' → dir] ' + text, '#f0c8ff'); break; } const id = this.idByName(m.to); if (id) this.sendTo(id, { t: 'chat', line: '[' + c.name + ' → dir] ' + text, col: '#f0c8ff' }); else this.sendTo(from, { t: 'chat', line: 'Spieler nicht online', col: '#ff8a7a' }); break; }
       case 'eco': { const r = ecoOp(c.name, String(m.op), m.a || {}); if (r.notify) r.notify.forEach(n => this.notify(n.to, n.msg)); delete r.notify; this.sendTo(from, { t: 'ecoR', q: m.q, r }); break; }
       case 'setweather': if (this.guestCheats) setWeather(!!m.rain); break;
       case 'settime': if (this.guestCheats && Number.isFinite(m.v)) { dayT = ((m.v % 1) + 1) % 1; this.broadcast({ t: 'time', v: dayT }); } break;
+      default: EV.emit('netHost', { from, c, m });
     }
   },
   applyBlock(b, owner) { if (!Array.isArray(b) || b.length < 5 || !b.every(Number.isFinite)) return; const [x, y, z, id, m] = b; if (y < 0 || y >= WH || !BD[id]) return; setB(x, y, z, id, m || undefined, true); if (m) META.set(pk(x, y, z), m); if (id === 41 && owner) { const g = GENS.get(pk(x, y, z)); if (g) g.o = owner; } },
@@ -70,7 +72,7 @@ const NET = {
         resetWorld(m.seed); WTYPE = m.wtype; extReset(); m.mods.forEach(([k, v]) => MODS.set(k, v)); m.meta.forEach(([k, v]) => META.set(k, v)); dayT = m.dayT; Object.assign(RULES, m.rules || {}); DIFF = m.diff ?? 2;
         player.spawn = m.spawn; player.p.set(...m.spawn); player.inv = Array(36).fill(null); player.hp = 20; player.food = 20; player.alive = true; player.gm = 0;
         prepareWorld(); updModeHud(); sysMsg('Verbunden mit dem Server von ' + m.host + '. Viel Spaß!'); showNetBadge();
-        if (WTYPE === 'sky') ecoDo('ishome').then(() => giveStarter()); else giveStarter();
+        if (WTYPE === 'sky') ecoDo('ishome').then(() => { giveStarter(); addChat('Du bist auf der gemeinsamen Spawninsel. Eine eigene Insel bekommst du mit /is neu – Teams und Chunk-Claims auf der Karte (M).', '#ffe27a'); }); else giveStarter();
         if (this._welcome) this._welcome(); break;
       }
       case 'b': for (const b of m.l || []) this.applyBlock(b); break;
@@ -80,6 +82,7 @@ const NET = {
       case 'weather': WEATHER.rain = !!m.rain; WEATHER.t = m.secs || 120; break;
       case 'acct': this.acct = m.acct; updMoney(); break;
       case 'ecoR': { const f = this.reqs[m.q]; if (f) { delete this.reqs[m.q]; f(m.r); } break; }
+      default: EV.emit('netClient', m);
     }
   },
   tick(dt) {
@@ -96,10 +99,11 @@ const NET = {
 
 class PeerTransport {
   async lib() { if (window.Peer) return; await new Promise((res, rej) => { const s = document.createElement('script'); s.src = 'https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js'; s.onload = res; s.onerror = () => rej(new Error('PeerJS konnte nicht geladen werden')); document.head.appendChild(s); }); }
-  async host(code) { await this.lib(); this.conns = {}; await new Promise((res, rej) => { this.peer = new Peer('blockwelt-' + code); this.peer.on('open', res); this.peer.on('error', e => rej(new Error('Server-Start fehlgeschlagen: ' + e.type))); });
+  async host(code) { await this.lib(); this.conns = {}; await new Promise((res, rej) => { this.peer = new Peer('blockwelt-' + code); this.peer.on('open', res); this.peer.on('error', e => { if (!this.up) rej(new Error('Server-Start fehlgeschlagen: ' + e.type)); else console.warn('[PeerJS]', e.type); }); this.peer.on('open', () => this.up = true); });
+    this.peer.on('disconnected', () => { setTimeout(() => { try { if (this.peer && !this.peer.destroyed) this.peer.reconnect(); } catch (e) { } }, 1000); });
     this.peer.on('connection', conn => { conn.on('open', () => { this.conns[conn.peer] = conn; }); conn.on('data', d => this.onmsg(conn.peer, d)); conn.on('close', () => { delete this.conns[conn.peer]; this.onleave(conn.peer); }); }); }
-  async join(code) { await this.lib(); await new Promise((res, rej) => { this.peer = new Peer(); this.peer.on('error', e => rej(new Error(e.type === 'peer-unavailable' ? 'Kein Server mit diesem Code gefunden' : 'Verbindung fehlgeschlagen: ' + e.type)));
-    this.peer.on('open', () => { this.conn = this.peer.connect('blockwelt-' + code, { reliable: true }); this.conn.on('open', res); this.conn.on('data', d => this.onmsg('host', d)); this.conn.on('close', () => this.onleave('host')); }); }); }
+  async join(code) { await this.lib(); await new Promise((res, rej) => { const to = setTimeout(() => rej(new Error('Keine Antwort vom Server. Läuft er noch, und spielt ihr beide auf derselben Seite (beide GitHub oder beide claude.ai)?')), 20000); const ok = () => { clearTimeout(to); res(); }; this.peer = new Peer(); this.peer.on('error', e => { clearTimeout(to); rej(new Error(e.type === 'peer-unavailable' ? 'Kein Server mit diesem Code gefunden. Prüf den Code, und spielt beide auf derselben Seite (beide GitHub oder beide claude.ai).' : 'Verbindung fehlgeschlagen: ' + e.type)); });
+    this.peer.on('open', () => { this.conn = this.peer.connect('blockwelt-' + code, { reliable: true }); this.conn.on('open', ok); this.conn.on('data', d => this.onmsg('host', d)); this.conn.on('close', () => this.onleave('host')); }); }); }
   send(to, m, except) { if (this.conn) { this.conn.open && this.conn.send(m); return; } if (to === '*') { for (const id in this.conns) if (id !== except && this.conns[id].open) this.conns[id].send(m); } else if (this.conns[to] && this.conns[to].open) this.conns[to].send(m); }
   close() { try { this.peer && this.peer.destroy(); } catch (e) { } }
 }
@@ -128,7 +132,7 @@ class RoomTransport {
 
 // ---------- Andere Spieler darstellen ----------
 const avatars = {};
-function nameTag(n) { const c = document.createElement('canvas'); c.width = 256; c.height = 48; const g = c.getContext('2d'); g.fillStyle = 'rgba(0,0,0,.45)'; g.font = '600 28px "Pixelify Sans",sans-serif'; const w = g.measureText(n).width + 20; g.fillRect(128 - w / 2, 4, w, 40); g.fillStyle = '#fff'; g.textAlign = 'center'; g.fillText(n, 128, 34); const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: canvasTex(c), depthTest: false, transparent: true })); s.scale.set(2, .375, 1); s.renderOrder = 20; return s; }
+function nameTag(n) { const c = document.createElement('canvas'); c.width = 256; c.height = 48; const g = c.getContext('2d'); g.fillStyle = 'rgba(0,0,0,.45)'; g.font = '600 28px Arial,sans-serif'; const w = g.measureText(n).width + 20; g.fillRect(128 - w / 2, 4, w, 40); g.fillStyle = '#fff'; g.textAlign = 'center'; g.fillText(n, 128, 34); const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: canvasTex(c), depthTest: false, transparent: true })); s.scale.set(2, .375, 1); s.renderOrder = 20; return s; }
 function makeAvatar(n) {
   let h = 0; for (const ch of n) h = (h * 31 + ch.charCodeAt(0)) | 0; const hue = Math.abs(h) % 360; const shirt = new THREE.Color().setHSL(hue / 360, .55, .5);
   const sh = [shirt.r * 255, shirt.g * 255, shirt.b * 255]; const g = new THREE.Group(); const skinC = [214, 162, 124];
@@ -147,6 +151,7 @@ function updAvatars(dt) {
     a.g.position.x += (tx - ox) * k; a.g.position.y += (ty - a.g.position.y) * k; a.g.position.z += (tz - oz) * k; a.g.rotation.y = pl.p[3] + Math.PI; a.head.rotation.x = -pl.p[4] * .6;
     const sp = Math.hypot(a.g.position.x - ox, a.g.position.z - oz) / Math.max(dt, .001); a.ph += sp * dt * 5; const sw = Math.sin(a.ph) * Math.min(.8, sp * .25);
     a.legs[0].rotation.x = sw; a.legs[1].rotation.x = -sw; a.arms[0].rotation.x = -sw; a.arms[1].rotation.x = sw; a.g.visible = pl.gm !== 3;
+    { const d = a.g.position.distanceTo(player.p); const tag = a.g.children.find(c => c.isSprite); if (tag) { tag.material.fog = false; const k = Math.max(1, d / 14); tag.scale.set(2 * k, .375 * k, 1); tag.position.y = 2.25 + (k - 1) * .3; const dm = Math.round(d / 5) * 5; if (a.dm !== dm && d > 24) { a.dm = dm; if (!a.tagD) { a.tagD = nameTag(pl.n + ' · ' + dm + ' m'); a.tagD.material.fog = false; a.g.add(a.tagD); } else { const nt = nameTag(pl.n + ' · ' + dm + ' m'); if (a.tagD.material.map) a.tagD.material.map.dispose(); a.tagD.material.map = nt.material.map; a.tagD.material.needsUpdate = true; } } if (a.tagD) { a.tagD.visible = d > 24; tag.visible = d <= 24; a.tagD.scale.copy(tag.scale); a.tagD.position.y = tag.position.y; } } }
   }
   for (const id in avatars) if (!seen.has(id)) { scene.remove(avatars[id].g); delete avatars[id]; }
 }

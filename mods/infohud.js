@@ -6,7 +6,7 @@ Blockwelt.mod({ id: 'infohud', name: 'Info-HUD', version: '1.0', author: 'Blockw
   const dir = y => ['Norden', 'Nordwesten', 'Westen', 'Südwesten', 'Süden', 'Südosten', 'Osten', 'Nordosten'][((Math.round(y / (Math.PI / 4)) % 8) + 8) % 8];
   api.on('tick', dt => {
     frames++; acc += dt; if (acc >= 1) { fps = frames; frames = 0; acc = 0; } t -= dt; el.style.display = on ? 'block' : 'none'; if (!on || t > 0) return; t = .2;
-    const p = api.player.p; el.textContent = `X ${p.x.toFixed(0)}  Y ${p.y.toFixed(0)}  Z ${p.z.toFixed(0)}\n${dir(api.player.yaw)} · ${clockStr()} · ${fps} FPS`;
+    const p = api.player.p; el.textContent = `X ${(typeof relX === 'function' ? relX(p.x) : p.x).toFixed(0)}  Y ${p.y.toFixed(0)}  Z ${p.z.toFixed(0)}\n${dir(api.player.yaw)} · ${clockStr()} · ${fps} FPS`;
   });
   api.keybind('KeyH', () => { on = !on; st.set('on', on); }, 'Info-HUD an/aus');
 });

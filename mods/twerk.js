@@ -3,7 +3,7 @@ Blockwelt.mod({ id: 'twerk', name: 'Wachstums-Twerk', version: '1.0', author: 'B
   const RADIUS = 5, BOOST_MIN = 6, BOOST_MAX = 12; // Sekunden Wachstum pro Schleich-Tipp
   let last = 0;
   addEventListener('keydown', e => {
-    if ((e.code !== 'ShiftLeft' && e.code !== 'ShiftRight') || e.repeat) return;
+    if (!KB.is(e, 'schleichen') || e.repeat) return;
     const pl = api.player; if (!running || gui || chatOpen || !pl.alive || pl.gm === 3) return;
     const now = performance.now(); if (now - last < 150) return; last = now;
     const px = pl.p.x, py = pl.p.y, pz = pl.p.z; let hit = 0;

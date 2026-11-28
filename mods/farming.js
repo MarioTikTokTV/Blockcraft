@@ -22,7 +22,7 @@ Blockwelt.mod({ id: 'farming', name: 'Ackerbau', version: '1.0', author: 'Blockw
   function cropBlock(id, key, name, kind) {
     const tx = [0, 1, 2, 3].map(s => api.texture(key + '_' + s, crop(s, kind)));
     const b = api.block({ id, key, name, hardness: 0, opaque: false, solid: false, sound: 'grass', textures: { all: key + '_0' } });
-    Object.assign(api.blocks[b], { shape: 'cross', plant: false, crop: kind, texFor: m => tx[Math.min(3, (m & 7) >> 1)], drop: 0 }); api.blocks[b].tex = tx.map(() => tx[3]).concat([tx[3], tx[3]]).slice(0, 6);
+    Object.assign(api.blocks[b], { shape: 'cross', plant: false, crop: kind, use: 'mod', texFor: m => tx[Math.min(3, (m & 7) >> 1)], drop: 0 }); api.blocks[b].tex = tx.map(() => tx[3]).concat([tx[3], tx[3]]).slice(0, 6);
     IT[b].icon = isoIcon(tx[3], 0, 0, true); ICONURL[b] = IT[b].icon.toDataURL(); crops[b] = kind; return b;
   }
   const WHEAT_B = cropBlock(71, 'weizenpflanze', 'Weizenpflanze', 'wheat');
@@ -55,7 +55,7 @@ Blockwelt.mod({ id: 'farming', name: 'Ackerbau', version: '1.0', author: 'Blockw
   const _g = api.blocks[1].drop; api.blocks[1].drop = () => Math.random() < .1 ? seeds : 2; // Grasblock: manchmal Samen
   MOBT.zombie.drops.push([carrot, 1, 1, .025], [potato, 1, 1, .025]);
   api.recipes.push({ type: 'Grasblock abbauen', station: 1, in: [[1, 1]], out: [[seeds, 1, .1], [2, 1, .9]] });
-  api.recipes.push({ type: 'Ackerbau', station: H[0], in: [[seeds, 1]], out: [[wheat, 1], [seeds, 3, .6]], note: 'auf Ackerboden pflanzen, Licht ≥ 9, Wasser in 4 Blöcken = schneller' });
+  api.recipes.push({ type: 'Ackerbau', station: H[0], in: [[seeds, 1]], out: [[wheat, 1], [seeds, 3, .6]], note: 'auf Ackerboden pflanzen, Licht ≥ 9, Wasser in 4 Blöcken = schneller · reif: Rechtsklick erntet und pflanzt automatisch neu' });
   api.recipes.push({ type: 'Ackerbau', station: H[0], in: [[carrot, 1]], out: [[carrot, 4, .7]], note: '1–4 Karotten pro Pflanze' });
   api.recipes.push({ type: 'Ackerbau', station: H[0], in: [[potato, 1]], out: [[potato, 4, .7]], note: '1–4 Kartoffeln pro Pflanze' });
   api.recipes.push({ type: 'Zuckerrohr', station: CANE, in: [[CANE, 1]], out: [[CANE, 2]], note: 'auf Erde/Gras/Sand direkt neben Wasser, wächst bis 3 hoch' });
@@ -90,6 +90,16 @@ Blockwelt.mod({ id: 'farming', name: 'Ackerbau', version: '1.0', author: 'Blockw
     else { const it = kind === 'carrot' ? carrot : potato; at(it, ripe ? 1 + Math.floor(Math.random() * 4) : 1); }
     if (ripe) { api.emit('harvest', { kind, x: e.x, y: e.y, z: e.z }); if (player.gm === 0) jobPay('harvest', kind); }
   });
+  // Reife Pflanzen mit Rechtsklick ernten – die Pflanze bleibt stehen und wächst neu (ein Samen/eine Frucht wird wieder eingepflanzt)
+  api.on('interact', e => { if (!crops[e.id] || player.gm === 2 || player.gm === 3) return; const m = api.world.meta(e.x, e.y, e.z) & 7; if (m < 7) return;
+    const kind = crops[e.id], at = (id, n) => { if (n > 0) spawnDrop(id, n, e.x + .5, e.y + .4, e.z + .5); };
+    if (kind === 'wheat') { at(wheat, 1); at(seeds, Math.floor(Math.random() * 3)); }
+    else at(kind === 'carrot' ? carrot : potato, Math.floor(Math.random() * 4));
+    api.world.set(e.x, e.y, e.z, e.id, 0); sfx('place', e, .6, 1.1, 'grass'); particles(e.x + .5, e.y + .5, e.z + .5, [.5, .8, .3], 6, .3, 1.5); swingT = .25;
+    api.emit('harvest', { kind, x: e.x, y: e.y, z: e.z }); if (player.gm === 0) jobPay('harvest', kind); return false; });
+  // Karotten und Kartoffeln: auf Ackerboden zielen = pflanzen statt essen
+  const canPlant = t => t && t.id === FARM && t.n[1] === 1 && !api.world.get(t.x, t.y + 1, t.z);
+  IT[carrot].plantOn = canPlant; IT[potato].plantOn = canPlant;
   // Pflanzen brechen ab, wenn der Boden fehlt; Zuckerrohr bricht nach oben weg
   api.on('blockBroken', e => { if (e.id !== CANE) return; for (let yy = e.y + 1; yy < e.y + 4; yy++) if (api.world.get(e.x, yy, e.z) === CANE) breakBlock(e.x, yy, e.z, true); });
   api.job('bauer', { n: 'Bauer', d: 'Reife Pflanzen ernten', harvest: { wheat: 1.5, carrot: 1.2, potato: 1.2 } });

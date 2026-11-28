@@ -89,18 +89,30 @@ Eigene Rezeptarten fürs Rezeptbuch: `api.recipes.push({ type: 'Sieb', station: 
 
 Wichtig: Gib neuen Blöcken und Gegenständen **feste IDs** (`id: 70`, `id: 320` …), damit Spielstände auch dann stimmen, wenn Mods an- oder ausgeschaltet werden. Freie Bereiche: Blöcke 70–99, Gegenstände 320–399.
 
+Neue Hilfen: `api.addBlock(id, key, name, { tex, shape: 'boxes', boxFn(m,x,y,z), collFn, texM(m, box), … }, icon)` für Blöcke mit eigener Form, `api.iconOf(fn)` für Symbole, `Blockwelt.truhen.add/take/slots(x,y,z)` für Truhen.
+
+Eigene Kreaturen: `MOBT.name = { hw, h, hp, speed, hostile|passive, build(), drops, snd }` und optional `ai(mob, dt, {dx,dz,dy,dist}) → {speed, yaw}`, `anim`, `fly`, `fireImmune`, `noBurn`, `dayNeutral`, `neutral`, `onHurt`, `dmg`, `reach`.
+Neue Ereignisse: `obsidian {x,y,z}`, `dimension {k}`, `exn:crucible {type}`.
+
 ## 5. Mitgelieferte Mods
 | Datei | Funktion | Tasten/Befehle |
 |---|---|---|
 | `truhen.js` | Truhen mit 27 Plätzen (8 Bretter im Ring), Umschalt+Klick verschiebt | Rechtsklick |
 | `jei.js` | Rezeptbuch wie JEI: Rezept und Verwendung jedes Gegenstands, Sieb-/Ofen-/Mob-Infos | R, U (im Inventar), J, `/rezept` |
-| `questbook.js` | Questbuch mit Kapiteln (auch wiederholbare Lieferquests), API für Mods | B, `/quests` |
+| `questbook.js` | Abenteuerbuch: Kapitel-Seitenleiste mit Abschnitten, Questkarte (ziehen/zoomen), Knotenformen, Abhängigkeiten, Detailfenster. API: `Blockwelt.quests.chapter(id, titel, aufgaben, { section, icon, theme, frames })`, Aufgaben mit `x, y, deps, shape, big`, `val: [text, fn, ziel]`, `onClaim`; Kapitel mit `story` | B, `/quests` |
+| `bauen.js` | Treppen, Stufen (zwei = Doppelblock), Zäune, Zauntore, Mauern, Leitern, 15 Farbstoffe, farbige Wolle und farbiges Glas | Rechtsklick (Tor) |
+| `redstone.js` | Redstone-Staub, -Fackel, -Block, -Erz, Hebel, Verstärker, Lampe, Kolben, klebriger Kolben, Notenblock, Tageslichtsensor; steuert Türen/Falltüren. API: `Blockwelt.redstone.powerAt(x,y,z)` | Rechtsklick (Hebel, Verzögerung, Ton) |
+| `kabel.js` | Strom: Kupfererz/-barren, Kabel, Solarpanel, Kohlegenerator, Batterie, Lichtschalter, 3 Lampen. API: `Blockwelt.strom.consumer(x,y,z,bedarf)`, `.powered(x,y,z)`, `.consumerBlock(id)` | Rechtsklick |
+| `bosse.js` | Vier Bosse (Grollmoos, Vyrrha, Nyxalis, Wächter der Dimension), Diener (Aschewicht, Leerenmilbe), Beschwörungsaltar, 4 Siegel, 4 Trophäen, Bezwingerklinge, Bossleiste, Kapitel „Bosse der Welten“. Ereignisse `bossSpawn`, `bossKill`. Boss-Kreaturen: `boss: true`, `armor`, `noKnock`, `shielded` | Rechtsklick auf Altar mit Siegel |
+| `abenteuer.js` | Kapitel des Abenteuerbuchs mit Geschichte (Weltenstern, Erste Schritte, Unter Tage, Nether, Dimensionen, Feld & Dorf, Küche, Kreaturen, Baumeister, Verzauberung, Handel) und Endziel-Gegenstand „Weltenstern“ | B |
+| `kreaturen.js` | Spinne, Schleim, Glutgeist, Magmawürfel, Endermann mit Beute (Spinnenauge, Schleimball, Glutstab, Magmacreme, Enderperle) | – |
 | `farming.js` | Hacken, Ackerboden, Weizen, Karotten, Kartoffeln, Zuckerrohr, Brot, Papier, Knochenmehl, Job „Bauer“ | Rechtsklick |
 | `xp.js` | XP-Kugeln (Kreaturen, Erze, Ofen, Handel), Spielerlevel, Erfahrungsleiste | `/xp` |
 | `ruestung.js` | 16 Rüstungsteile (Leder/Eisen/Gold/Diamant), Rüstungsplätze im Inventar, Schutz | Rechtsklick zum Anziehen |
 | `verzaubern.js` | Verzauberungstisch, Bücherregal, Amboss, Lapislazuli(-erz), Bücher, 14 Verzauberungen | Rechtsklick, `/enchant` |
 | `dorfbewohner.js` | Dorfbewohner (nur per Spawn-Ei), Arbeitsblöcke, Berufe, Handel, Level | Rechtsklick |
-| `minimap.js` | Karte oben rechts mit Tieren, Monstern, Mitspielern | M, N |
+| `teams.js` | Teams & Chunks wie FTB: Karte (M) mit Gelände, Spielern und Claims; Chunks beanspruchen (Shift+Klick/Ziehen) und freigeben (Rechtsklick); Schutz vor Fremden (auch serverseitig geprüft); PvP-Regeln (PvP in Chunks, Freundfeuer), offenes Team, Teamfarbe. API: `Blockwelt.teams.teamOf/claimAt/team(op,args)`. Netz-Ereignisse `netHost`, `netClient`, `netBlockCheck` | M, `/team` |
+| `minimap.js` | Karte oben rechts mit Tieren, Monstern, Mitspielern | K, N |
 | `infohud.js` | Koordinaten, Himmelsrichtung, Uhrzeit, FPS | H |
 | `waypoints.js` | Orte speichern, schwebende Markierungen | `/wp set|del|list|tp` |
 | `veinminer.js` | Schleichen + Abbauen: ganze Erzader/ganzer Baum | Umschalt |
@@ -110,8 +122,12 @@ Wichtig: Gib neuen Blöcken und Gegenständen **feste IDs** (`id: 70`, `id: 320`
 | `sortinv.js` | Inventar zusammenfassen & sortieren | X, `/sort` |
 | `deathpoint.js` | Todesort merken, zurückteleportieren | `/back` |
 | `twerk.js` | Schleichen antippen neben Setzlingen lässt sie schneller wachsen (Radius 5) | Umschalt mehrmals |
-| `moreblocks.js` | Marmor, Leuchtstein (Licht!), Obsidian, Kistenholz, moosiger Bruchstein | – |
+| `moreblocks.js` | Marmor, Leuchtstein (Licht!), Kistenholz, moosiger Bruchstein | – |
 
 Das Modpack **Ex Nihilo** liegt in `mods/exnihilo/`, Anleitung: [EXNIHILO.md](EXNIHILO.md).
 
 `moreblocks.js` ist zugleich das beste Beispiel für eigene Inhalts-Mods.
+
+
+## Tasten
+`api.keybind(code, fn, beschreibung)` meldet eine Taste an – sie erscheint automatisch im Einstellungsmenü (Taste `.`) und kann dort umgelegt werden. Für gehaltene Tasten: `api.key.add(id, beschriftung, standardCode)` und dann `api.key.down(id)` bzw. `api.key.is(event, id)`.

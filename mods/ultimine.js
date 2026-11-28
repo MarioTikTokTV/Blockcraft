@@ -1,13 +1,13 @@
 // Ultimine – Taste ^ (links neben der 1) gedrückt halten und einen Block abbauen:
 // alle zusammenhängenden Blöcke derselben Art werden mit abgebaut. Vorschau zeigt, welche Blöcke betroffen sind.
-Blockwelt.mod({ id: 'ultimine', name: 'Ultimine', version: '1.0', author: 'Blockwelt', description: '^ halten + abbauen: alle gleichen Blöcke daneben mit abbauen' }, api => {
-  const st = api.storage('ultimine'); let limit = st.get('limit', 64); const KEY = st.get('key', 'Backquote');
+Blockwelt.mod({ id: 'ultimine', name: 'Ultimine', version: '1.0', author: 'Blockwelt', description: '^ halten + abbauen: alle gleichen Blöcke mit abbauen, Beute landet an einer Stelle' }, api => {
+  const st = api.storage('ultimine'); let limit = st.get('limit', 64); KB.add('ultimine', 'Ultimine (halten + abbauen)', st.get('key', 'Backquote'), 'Mods');
   let down = false, busy = false, cacheKey = '', cache = [], prevT = 0;
   const T3 = api.THREE; const edge = new T3.EdgesGeometry(new T3.BoxGeometry(1.01, 1.01, 1.01)); const lmat = new T3.LineBasicMaterial({ color: 0xffe040, transparent: true, opacity: .8, depthTest: false });
   const marks = new T3.Group(); api.scene.add(marks); const pool = [];
   const info = api.ui.hud('ultimineInfo', 'left:50%;top:calc(50% + 22px);transform:translateX(-50%);font-size:15px;color:#ffe040;text-shadow:1px 1px 0 #000;display:none');
-  addEventListener('keydown', e => { if (e.code === KEY) { down = true; if (!e.repeat && !chatOpen && !gui) e.preventDefault(); } });
-  addEventListener('keyup', e => { if (e.code === KEY) down = false; });
+  addEventListener('keydown', e => { if (KB.is(e, 'ultimine')) { down = true; if (!e.repeat && !chatOpen && !gui) e.preventDefault(); } });
+  addEventListener('keyup', e => { if (KB.is(e, 'ultimine')) down = false; });
   addEventListener('blur', () => down = false);
   function collect(x, y, z, id) {
     const out = [], seen = new Set([x + ',' + y + ',' + z]), q = [[x, y, z]];
@@ -32,13 +32,19 @@ Blockwelt.mod({ id: 'ultimine', name: 'Ultimine', version: '1.0', author: 'Block
   // Abbauen
   api.on('blockBroken', e => {
     const pl = api.player; if (busy || !down || !(pl.gm === 0 || pl.gm === 1) || e.id === 22) return;
-    busy = true; const list = collect(e.x, e.y, e.z, e.id).slice(0, limit - 1); let n = 0;
+    busy = true; const list = collect(e.x, e.y, e.z, e.id).slice(0, limit - 1); let n = 0; const d0 = drops.length;
     for (const [x, y, z] of list) {
       if (api.world.get(x, y, z) !== e.id) continue; const s = held();
       if (pl.gm === 0) { const bt = breakTime(e.id, s); if (bt.t === Infinity) break; api.world.breakBlock(x, y, z, bt.can); if (s && api.items[s.id].tool && api.blocks[e.id].hard > 0) { useDurability(s); if (!held()) { n++; break; } } pl.exh += .025; }
       else api.world.breakBlock(x, y, z, false);
       n++;
     }
+    // Alle Beute auf den zuerst abgebauten Block ziehen und gleiche Stapel zusammenfassen
+    const fresh = drops.filter((d, i) => i >= d0 || d.age === 0), byId = {}; // inkl. Beute des Hauptblocks
+    for (const d of fresh) { d.p.set(e.x + .5, e.y + .3, e.z + .5); d.v.set(0, 1.5, 0);
+      const k = d.id + ':' + (d.dur ?? '') + ':' + (d.e ? JSON.stringify(d.e) : ''); const first = byId[k];
+      if (first && !IT[d.id].tool && first.n + d.n <= IT[d.id].stack) { first.n += d.n; d.kill(); } else byId[k] = d; }
+    if (fresh.length) particles(e.x + .5, e.y + .5, e.z + .5, [1, .9, .4], 8, .3, 2);
     busy = false; if (n) api.ui.toast('Ultimine: ' + (n + 1) + ' Blöcke abgebaut'); cacheKey = '';
   });
   api.command({ name: 'ultimine', usage: '[maximale Anzahl 1–256]', desc: 'Ultimine-Grenze einstellen', cheat: false, run(a, ctx) { if (a[0]) { limit = Math.max(1, Math.min(256, parseInt(a[0]) || 64)); st.set('limit', limit); } ctx.out('Ultimine baut bis zu ' + limit + ' Blöcke ab. Taste: ^ halten'); } });

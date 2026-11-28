@@ -3,7 +3,7 @@ Blockwelt.mod({ id: 'waypoints', name: 'Wegpunkte', version: '1.0', author: 'Blo
   const st = api.storage('waypoints'); const T3 = api.THREE; let all = {}; const marks = {};
   const key = () => 'w' + api.world.seed; const list = () => (all[key()] = all[key()] || {});
   const load = () => { all = st.get('all', {}); rebuild(); }; const save = () => st.set('all', all);
-  function label(n) { const c = document.createElement('canvas'); c.width = 256; c.height = 64; const g = c.getContext('2d'); g.fillStyle = 'rgba(20,60,120,.75)'; g.fillRect(8, 8, 240, 48); g.fillStyle = '#fff'; g.font = '600 26px sans-serif'; g.textAlign = 'center'; g.fillText('◆ ' + n, 128, 41); const t = new T3.CanvasTexture(c); const s = new T3.Sprite(new T3.SpriteMaterial({ map: t, depthTest: false, transparent: true })); s.renderOrder = 30; return s; }
+  function label(n) { const c = document.createElement('canvas'); c.width = 256; c.height = 64; const g = c.getContext('2d'); g.fillStyle = 'rgba(20,60,120,.75)'; g.fillRect(8, 8, 240, 48); g.fillStyle = '#fff'; g.font = '600 26px Arial,sans-serif'; g.textAlign = 'center'; g.fillText('◆ ' + n, 128, 41); const t = new T3.CanvasTexture(c); const s = new T3.Sprite(new T3.SpriteMaterial({ map: t, depthTest: false, transparent: true })); s.renderOrder = 30; return s; }
   function rebuild() { for (const n in marks) api.scene.remove(marks[n]); for (const n in list()) { const p = list()[n]; const s = label(n); s.position.set(p[0], p[1] + 2.5, p[2]); api.scene.add(s); marks[n] = s; } }
   api.on('worldStart', load);
   api.on('tick', () => { const p = api.player.p; for (const n in marks) { const m = marks[n]; const d = m.position.distanceTo(p); const k = Math.max(1, d / 12); m.scale.set(3 * k, .75 * k, 1); } });

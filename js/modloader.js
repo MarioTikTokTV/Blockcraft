@@ -4,7 +4,7 @@
   const OFF_KEY = 'bw-mods-off', LOCAL_KEY = 'bw-localmods';
   const store = (k, d) => { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch (e) { return d; } };
   const save = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) { } };
-  let nextBlock = 100, nextItem = 400, current = null;
+  let nextBlock = 2000, nextItem = 400, current = null;
   const BWAPI = window.Blockwelt = {
     version: '1.1.0', mods: [], files: [],
     THREE, get scene() { return scene; }, get camera() { return camera; }, get player() { return player; }, get net() { return NET; },
@@ -38,7 +38,7 @@
     texture(name, fn) { if (T[name] !== undefined) return T[name]; if (tileN >= ATL * ATL) throw new Error('Texturatlas voll'); const id = paint(name, fn); if (typeof atlasTex !== 'undefined') atlasTex.needsUpdate = true; return id; },
     /** Block registrieren. textures: {all} oder {top, side, bottom}; Werte = Funktion (x,y) oder Name einer vorhandenen Textur */
     block(def) {
-      const id = def.id || nextBlock++; if (id > 255) throw new Error('Keine Block-IDs mehr frei');
+      const id = def.id || nextBlock++; if (id > 4095) throw new Error('Keine Block-IDs mehr frei');
       const tx = def.textures || {}; const tile = (v, nm) => typeof v === 'function' ? this.texture((def.key || 'mod' + id) + '_' + nm, v) : T[v];
       const all = tx.all !== undefined ? tile(tx.all, 'all') : null; const top = tx.top !== undefined ? tile(tx.top, 'top') : all, side = tx.side !== undefined ? tile(tx.side, 'side') : all, bottom = tx.bottom !== undefined ? tile(tx.bottom, 'bottom') : top;
       blk(id, def.name, null, { hard: def.hardness ?? 1, tool: def.tool || null, tier: def.tier || 0, snd: def.sound || 'stone', opaque: def.opaque ?? true, solid: def.solid ?? true, light: def.light === true ? true : (def.light || false), cullSelf: !!def.cullSelf, drop: def.drop !== undefined ? (typeof def.drop === 'function' ? def.drop : def.drop === 0 ? 0 : itemArg(def.drop)) : id, use: def.use ? 'mod_' + id : undefined });
@@ -47,19 +47,25 @@
       IT[id] = { id, name: def.name, stack: 64, block: id, icon: isoIcon(top, side, side), fuel: def.fuel }; ICONURL[id] = IT[id].icon.toDataURL(); indexItem(id); if (def.key) ITKEY[def.key] = id;
       if (def.price) PR[id] = def.price; return id;
     },
+    /** Block mit fertigen Kacheln/Eigenschaften (für Formen, Meta-Texturen usw.): tex = [6 Kachel-IDs] oder eine Kachel-ID */
+    addBlock(id, key, name, props, icon) { const tex = props.tex; delete props.tex; blk(id, name, null, Object.assign({ drop: id }, props)); BD[id].tex = Array.isArray(tex) ? tex : Array(6).fill(tex);
+      const t = BD[id].tex; IT[id] = { id, name, stack: props.stack || 64, block: id, icon: icon || isoIcon(t[3], t[0], t[1]), fuel: props.fuel }; ICONURL[id] = IT[id].icon.toDataURL(); indexItem(id); if (key) ITKEY[key] = id; if (props.price) PR[id] = props.price; return id; },
+    /** Symbol aus einem fertigen Canvas oder einer Zeichenfunktion */
+    iconOf(fn) { return icon(g => fn(g, { line, oline, poly, blob, px, rgb })); },
     /** Gegenstand registrieren. icon: Funktion (ctx2d) die auf 32×32 zeichnet */
     itemDef(def) {
       const id = def.id || nextItem++; const ic = icon(g => def.icon ? def.icon(g, { line, oline, poly, blob, px, rgb }) : (g.fillStyle = '#f0f', g.fillRect(8, 8, 16, 16)));
       IT[id] = Object.assign({ id, name: def.name, stack: def.stack || 64, icon: ic }, def.food ? { food: def.food, sat: def.saturation || def.food * .6 } : {}, def.fuel ? { fuel: def.fuel } : {}, def.tool ? { tool: def.tool, stack: 1 } : {}, def.extra || {});
       ICONURL[id] = ic.toDataURL(); indexItem(id); if (def.key) ITKEY[def.key] = id; if (def.price) PR[id] = def.price; return id;
     },
-    keybind(code, fn, desc) { EV.on('key', e => { if (e.code === code) { fn(e); return false; } }); if (desc) this.keys.push([code, desc]); },
+    keybind(code, fn, desc, id) { const k = id || ('mod:' + (current || '') + ':' + (desc || code)); KB.add(k, desc || code, code, 'Mods'); EV.on('key', e => { if (KB.is(e, k)) { fn(e); return false; } }); if (desc) this.keys.push([code, desc]); return k; },
+    key: { add: (id, label, def, group, ctx) => KB.add(id, label, def, group, ctx), is: (e, id) => KB.is(e, id), down: id => KB.down(id), name: id => KB.name(id) },
     keys: [], recipes: [],
     /** Animiertes Blockmodell: def = { build(x,y,z,meta) => {root, anim(t)}, state(x,y,z,meta,key) => 0..1, speed, live } */
     model(id, def) { registerModel(id, def); },
     hash: (x, y, s) => hsh(x, y, 0, s)
   };
-  function loadScript(src) { return new Promise(res => { const s = document.createElement('script'); s.src = src; s.onload = () => res(true); s.onerror = () => { console.warn('[Blockwelt] Mod nicht gefunden:', src); res(false); }; document.head.appendChild(s); }); }
+  function loadScript(src) { return new Promise(res => { const s = document.createElement('script'); s.src = (window.BW_V && /^mods\//.test(src)) ? src + '?v=' + window.BW_V : src; s.onload = () => res(true); s.onerror = () => { console.warn('[Blockwelt] Mod nicht gefunden:', src); res(false); }; document.head.appendChild(s); }); }
   function runLocal(m) { current = 'local:' + m.name; try { const url = URL.createObjectURL(new Blob([m.code], { type: 'text/javascript' })); return loadScript(url); } catch (e) { try { new Function(m.code)(); } catch (err) { console.error(err); } } }
   async function boot() {
     const off = store(OFF_KEY, []); let list = []; let cfg = {};

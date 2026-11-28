@@ -187,6 +187,7 @@ function myAcct() { return NET.client ? NET.acct : acctOf(LOCALKEY); }
 function resolveAcct(n) { if (!n) return null; const l = n.toLowerCase(); if (l === myName().toLowerCase() && !NET.client) return LOCALKEY; return Object.keys(ECO.accounts).find(k => dispName(k).toLowerCase() === l) || null; }
 function pubAcct(a) { return { money: a.money, jobs: a.jobs, gen: a.gen }; }
 // Läuft beim Einzelspieler/Host. name = Kontoschlüssel. Ergebnis: {ok,msg,give,acct,data,tp,notify}
+function newIsland(name) { const idx = Object.keys(ECO.islands).length; const used = new Set(Object.values(ECO.islands).map(v => v.o + '')); let k = idx, ox, oz; do { ox = (k % 8) * 160; oz = Math.floor(k / 8) * 160; k++; } while (used.has(ox + ',' + oz)); return ECO.islands[name] = { o: [ox, oz], spawn: placeIsland(ox, oz, name), own: name !== LOCALKEY }; }
 function ecoOp(name, op, a = {}) {
   const ac = acctOf(name); const R = (ok, msg, x) => Object.assign({ ok, msg, acct: pubAcct(ac) }, x || {});
   switch (op) {
@@ -202,8 +203,17 @@ function ecoOp(name, op, a = {}) {
     case 'ahsell': { const it = a.item; const price = Math.floor(+a.price); if (!it || !IT[it.id] || !(price > 0) || price > 1e7) return R(false, 'Ungültiges Angebot', { give: it ? [it] : null }); if (ECO.listings.filter(l => l.seller === name).length >= 10) return R(false, 'Maximal 10 Angebote', { give: [it] }); ECO.listings.push({ lid: ECO.nextL++, item: { id: it.id, n: it.n, d: it.d }, price, seller: name, ts: Date.now() }); return R(true, 'Angebot eingestellt: ' + it.n + '× ' + IT[it.id].name + ' für ' + fmt(price)); }
     case 'ahbuy': { const i = ECO.listings.findIndex(l => l.lid === a.lid); if (i < 0) return R(false, 'Angebot nicht mehr da'); const l = ECO.listings[i]; if (l.seller === name) return R(false, 'Das ist dein eigenes Angebot'); if (ac.money < l.price) return R(false, 'Zu wenig Geld'); ac.money -= l.price; acctOf(l.seller).money += l.price; ECO.listings.splice(i, 1); return R(true, 'Gekauft: ' + l.item.n + '× ' + IT[l.item.id].name, { give: [l.item], notify: [{ to: l.seller, msg: dispName(name) + ' hat dein Angebot (' + l.item.n + '× ' + IT[l.item.id].name + ') für ' + fmt(l.price) + ' gekauft.' }] }); }
     case 'ahcancel': { const i = ECO.listings.findIndex(l => l.lid === a.lid && l.seller === name); if (i < 0) return R(false, 'Nicht gefunden'); const l = ECO.listings.splice(i, 1)[0]; return R(true, 'Angebot zurückgezogen', { give: [l.item] }); }
-    case 'ishome': { if (WTYPE !== 'sky') return R(false, 'Das ist keine Skyblock-Welt'); let isl = ECO.islands[name]; if (!isl) { const idx = Object.keys(ECO.islands).length; const ox = (idx % 8) * 160, oz = Math.floor(idx / 8) * 160; isl = ECO.islands[name] = { o: [ox, oz], spawn: placeIsland(ox, oz, name) }; } return R(true, null, { tp: isl.spawn }); }
-    case 'isnew': { if (WTYPE !== 'sky') return R(false, 'Das ist keine Skyblock-Welt'); delete ECO.islands[name]; return ecoOp(name, 'ishome'); }
+    case 'ishome': { if (WTYPE !== 'sky') return R(false, 'Das ist keine Skyblock-Welt'); let isl = ECO.islands[name];
+      // Mitspieler erscheinen auf derselben Spawninsel wie der Host (eigene Insel nur mit /is neu)
+      if (name !== LOCALKEY && (!isl || (!isl.own && !isl.shared))) { let h = ECO.islands[LOCALKEY]; if (!h) h = ECO.islands[LOCALKEY] = { o: [0, 0], spawn: player.spawn.slice() }; isl = ECO.islands[name] = { o: h.o, spawn: h.spawn, shared: myName() }; }
+      if (!isl) isl = newIsland(name); return R(true, null, { tp: isl.spawn }); }
+    case 'isvisit': case 'isjoin': { if (WTYPE !== 'sky') return R(false, 'Das ist keine Skyblock-Welt'); const t = String(a.to || '').toLowerCase(); if (!t) return R(false, 'Wessen Insel? Beispiel: /is besuchen Anna');
+      const key = t === myName().toLowerCase() ? LOCALKEY : Object.keys(ECO.islands).find(k => k.toLowerCase() === t); const isl = key && ECO.islands[key];
+      if (!isl) return R(false, 'Keine Insel von „' + a.to + '“ gefunden');
+      if (key === name || (ECO.islands[name] && ECO.islands[name].o + '' === isl.o + '')) return R(false, 'Das ist schon deine Insel');
+      if (op === 'isjoin') { ECO.islands[name] = { o: isl.o, spawn: isl.spawn, shared: dispName(key) }; return R(true, 'Du wohnst jetzt mit ' + dispName(key) + ' auf einer gemeinsamen Insel. /is bringt dich immer hierher.', { tp: isl.spawn, notify: [{ to: key, msg: dispName(name) + ' ist jetzt auf deiner Insel zu Hause.' }] }); }
+      return R(true, 'Willkommen auf der Insel von ' + dispName(key) + '! Mit /is kommst du zurück nach Hause.', { tp: isl.spawn, visit: true }); }
+    case 'isnew': { if (WTYPE !== 'sky') return R(false, 'Das ist keine Skyblock-Welt'); delete ECO.islands[name]; const isl = newIsland(name); return R(true, null, { tp: isl.spawn }); }
     case 'isinfo': { const isl = ECO.islands[name]; if (!isl) return R(false, 'Du hast noch keine Insel'); return R(true, 'Insel bei ' + isl.o.join(', ') + ' · Inselwert: ' + fmt(islandValue(isl.o)) + ' · Generator-Stufe ' + ac.gen); }
   }
   return R(false, 'Unbekannte Aktion');
@@ -214,7 +224,7 @@ function applyEco(r, local) {
   if (!r) return r; if (r.acct && NET.client) NET.acct = r.acct;
   if (r.msg) addChat(r.msg, r.ok ? '#a6f08a' : '#ff8a7a');
   if (r.give) r.give.forEach(s => s && giveItem(s.id, s.n, s.d, s.e));
-  if (r.tp) { player.p.set(...r.tp); player.spawn = r.tp.slice(); player.v.set(0, 0, 0); player.fallY = null; }
+  if (r.tp) { player.p.set(...r.tp); if (!r.visit) player.spawn = r.tp.slice(); player.v.set(0, 0, 0); player.fallY = null; }
   if (r.notify && local) r.notify.forEach(n => NET.notify(n.to, n.msg));
   updMoney(); if (gui && EXTGUI[gui.type]) renderGui(); return r;
 }
@@ -242,8 +252,10 @@ cmd(['jobs', 'job', 'berufe'], { cheat: false, usage: '[join|leave <job>]', desc
 cmd(['sell', 'verkaufen'], { cheat: false, usage: '<hand|all>', desc: 'Gegenstände verkaufen', complete: () => ['hand', 'all'], run(a) { if (a[0] === 'all' || a[0] === 'alles') sellAll(); else sellSlot(player.sel); } });
 cmd(['shop', 'laden'], { cheat: false, desc: 'Shop öffnen', run: () => openGui('shop') });
 cmd(['ah', 'auktion', 'markt'], { cheat: false, usage: '[sell <preis>]', desc: 'Auktionshaus (Handel mit Spielern)', run(a) { if (a[0] === 'sell' || a[0] === 'verkaufen') return ahSell(num(a[1])); openGui('ah'); } });
-cmd(['is', 'insel', 'island'], { cheat: false, usage: '[home|info|neu]', desc: 'Skyblock-Insel', complete: () => ['home', 'info', 'neu'], run(a, ctx) {
+cmd(['is', 'insel', 'island'], { cheat: false, usage: '[home|info|neu|besuchen <Name>|beitreten <Name>]', desc: 'Skyblock-Insel', complete: (i) => i >= 1 ? NET.names().filter(n => n !== myName()).map(n => n.toLowerCase()) : ['home', 'info', 'neu', 'besuchen', 'beitreten'], run(a, ctx) {
   const s = (a[0] || 'home').toLowerCase();
+  if (s === 'besuchen' || s === 'visit') return ecoDo('isvisit', { to: a[1] });
+  if (s === 'beitreten' || s === 'join') { if (a[2] !== 'bestaetigen') { ctx.out('Du ziehst auf die Insel von ' + (a[1] || '?') + ' und teilst sie dir mit ihr/ihm. Deine alte Insel bleibt bestehen. Tippe /is beitreten ' + (a[1] || 'Name') + ' bestaetigen', '#ffb070'); return; } return ecoDo('isjoin', { to: a[1] }); }
   if (s === 'info') return ecoDo('isinfo');
   if (s === 'neu' || s === 'reset') { if (a[1] !== 'bestaetigen') { ctx.out('Achtung: Du bekommst eine neue, leere Insel. Tippe /is neu bestaetigen', '#ffb070'); return; } player.inv.fill(null); updHotbar(); return ecoDo('isnew').then(() => giveStarter()); }
   return ecoDo('ishome');
@@ -367,10 +379,38 @@ EXTACT.crea = (el, e) => { const id = +el.dataset.id; const n = IT[id].stack; if
 EXTACT.trash = () => { cursor = null; renderGui(); };
 
 // ===================== Tick =====================
-function extTick(dt) { weatherTick(dt); genTick(dt); sapTick(dt); cmdTick(dt); flushPay(dt); chatFade(); EV.emit('tick', dt); }
-function extSave() { return { cheats: CHEATS, diff: DIFF, rules: RULES, gm: player.gm, cmdb: [...CMDB], gens: [...GENS], saps: [...SAPS], placed: [...PLACED].slice(-20000), paid: [...PAIDPOS].slice(-20000), eco: ECO, cheated: WORLD_CHEATED, canFly: player.canFly, weather: [WEATHER.rain, WEATHER.t] }; }
-function extReset() { for (const md of MODELS.values()) scene.remove(md.root); MODELS.clear(); CMDB.clear(); GENS.clear(); SAPS.clear(); PLACED.clear(); PAIDPOS.clear(); PLATES.clear(); ECO = { accounts: {}, listings: [], islands: {}, nextL: 1 }; WORLD_CHEATED = false; ahCache = null; }
-function extLoad(e) {
+// ===================== Spielzeit =====================
+// Zählt, wie lange man auf dieser Welt gespielt hat (nur während das Spiel läuft, nicht im Menü). /spielzeit
+const PLAY = { t: 0, shown: -1 };
+const fmtTime = s => { s = Math.floor(s); const h = Math.floor(s / 3600), m = Math.floor(s / 60) % 60, sec = s % 60; return (h ? h + ':' + String(m).padStart(2, '0') : m) + ':' + String(sec).padStart(2, '0'); };
+const fmtLong = s => { s = Math.floor(s); const d = Math.floor(s / 86400), h = Math.floor(s / 3600) % 24, m = Math.floor(s / 60) % 60; return (d ? d + ' T ' : '') + (d || h ? h + ' h ' : '') + m + ' min'; };
+const ptEl = document.createElement('div'); ptEl.id = 'playtime'; ptEl.title = 'Spielzeit auf dieser Welt';
+ptEl.style.cssText = 'position:absolute;right:10px;bottom:10px;z-index:5;font:600 13px/1 Arial,sans-serif;color:#fff;text-shadow:1px 1px 0 #000;background:rgba(0,0,0,.35);padding:5px 8px;border-radius:6px;pointer-events:none';
+document.getElementById('hud').appendChild(ptEl);
+const ptMenu = document.createElement('p'); ptMenu.className = 'sub'; ptMenu.id = 'ptMenu'; ptMenu.style.margin = '4px 0 10px';
+{ const h1 = document.querySelector('#menu h1'); if (h1 && h1.nextSibling) h1.parentNode.insertBefore(ptMenu, h1.nextSibling.nextSibling); }
+function updPlaytime(force) { const s = Math.floor(PLAY.t); if (s !== PLAY.shown || force) { PLAY.shown = s; ptEl.textContent = '⏱ ' + fmtTime(s); ptMenu.textContent = s > 0 ? '⏱ Spielzeit auf dieser Welt: ' + fmtLong(s) : ''; } }
+cmd(['spielzeit', 'playtime'], { usage: '', desc: 'Wie lange du schon auf dieser Welt spielst', cheat: false, run(a, ctx) { ctx.out('Spielzeit auf dieser Welt: ' + fmtLong(PLAY.t) + ' (' + fmtTime(PLAY.t) + ')'); } });
+// ===================== Gras breitet sich aus =====================
+// Wie in Minecraft: Erde mit Licht ≥ 9 darüber wird zu Gras, wenn in der Nähe (±1 seitlich, 3 tiefer bis 1 höher) ein Grasblock ist.
+// Gras unter einem festen, lichtundurchlässigen Block wird wieder zu Erde.
+let grassT = 0;
+function grassTick(dt) {
+  grassT -= dt; if (grassT > 0 || NET.client) return; grassT = .5; const rate = Math.max(1, (window.Blockwelt && Blockwelt.tickrate) || 1);
+  const pcx = Math.floor(player.p.x / 16), pcz = Math.floor(player.p.z / 16);
+  for (let cx = pcx - 4; cx <= pcx + 4; cx++) for (let cz = pcz - 4; cz <= pcz + 4; cz++) { const c = chunks.get(cx + ',' + cz); if (!c || !c.d) continue;
+    for (let n = 0; n < 3 * rate; n++) { const x = cx * 16 + (Math.random() * 16 | 0), z = cz * 16 + (Math.random() * 16 | 0); let y = WH - 1; while (y > 0 && !getB(x, y, z)) y--;
+      // Oberfläche oder knapp darunter prüfen (z. B. Erde unter Gras-Überhang)
+      for (let yy = y; yy >= Math.max(0, y - 2); yy--) { const id = getB(x, yy, z); const above = BD[getB(x, yy + 1, z)];
+        if (id === 1 && above && above.opaque && above.solid) { setB(x, yy, z, 2); break; }
+        if (id !== 2 || (above && above.opaque) || BD[getB(x, yy + 1, z)].fluid) continue; if (lightAt(x, yy + 1, z) < 9) continue;
+        let near = false; for (let dy = -3; dy <= 1 && !near; dy++) for (let dx = -1; dx <= 1 && !near; dx++) for (let dz = -1; dz <= 1 && !near; dz++) if ((dx || dz) && getB(x + dx, yy + dy, z + dz) === 1) near = true;
+        if (near && Math.random() < .5) { setB(x, yy, z, 1); break; } } } }
+}
+function extTick(dt) { grassTick(dt); if (running && player.alive) PLAY.t += dt; updPlaytime(); weatherTick(dt); genTick(dt); sapTick(dt); cmdTick(dt); flushPay(dt); chatFade(); EV.emit('tick', dt); }
+function extSave() { return { playtime: Math.floor(PLAY.t), cheats: CHEATS, diff: DIFF, rules: RULES, gm: player.gm, cmdb: [...CMDB], gens: [...GENS], saps: [...SAPS], placed: [...PLACED].slice(-20000), paid: [...PAIDPOS].slice(-20000), eco: ECO, cheated: WORLD_CHEATED, canFly: player.canFly, weather: [WEATHER.rain, WEATHER.t] }; }
+function extReset() { PLAY.t = 0; PLAY.shown = -1; for (const md of MODELS.values()) scene.remove(md.root); MODELS.clear(); CMDB.clear(); GENS.clear(); SAPS.clear(); PLACED.clear(); PAIDPOS.clear(); PLATES.clear(); ECO = { accounts: {}, listings: [], islands: {}, nextL: 1 }; WORLD_CHEATED = false; ahCache = null; }
+function extLoad(e) { PLAY.t = (e && e.playtime) || 0; PLAY.shown = -1;
   if (!e) return; CHEATS = e.cheats ?? true; DIFF = e.diff ?? 2; Object.assign(RULES, e.rules || {}); (e.cmdb || []).forEach(([k, v]) => CMDB.set(k, v)); (e.gens || []).forEach(([k, v]) => GENS.set(k, v)); (e.saps || []).forEach(([k, v]) => SAPS.set(k, v));
   (e.placed || []).forEach(k => PLACED.add(k)); (e.paid || []).forEach(k => PAIDPOS.add(k)); if (e.eco) ECO = e.eco; WORLD_CHEATED = !!e.cheated; player.canFly = !!e.canFly; player.gm = e.gm || 0; if (e.weather) { WEATHER.rain = e.weather[0]; WEATHER.t = e.weather[1]; WEATHER.k = WEATHER.rain ? 1 : 0; }
 }
@@ -421,18 +461,23 @@ registerModel(26, { speed: 6, state: (x, y, z, m) => (m & 4) ? 1 : 0,
 // Wechselt zufällig zwischen klar (5–15 min) und Regen (2–5 min). Regen dunkelt den Himmel ab, löscht brennende Untote
 // und füllt offene Fässer (Ex Nihilo). /weather clear|rain [sekunden]
 const WEATHER = { rain: false, t: 400, k: 0 };
+// Höchster Block, der Regen abhält (jeder feste Block, Glas, Laub, Wasser …) – auch durchsichtige Dächer zählen
+const rainCache = new Map(); let rainCacheT = 0;
+function rainTop(x, z) { const k = x + ',' + z; let v = rainCache.get(k); if (v !== undefined) return v; v = -1; for (let y = WH - 1; y >= 0; y--) { const b = BD[getB(x, y, z)]; if (b && b.id && (b.solid || b.leaves || b.shape === 'water')) { v = y; break; } } rainCache.set(k, v); return v; }
+function underOpenSky(x, y, z) { return rainTop(x, z) <= y; }
 let rainLines = null, rainSrc = null, rainGain = null;
 function setWeather(rain, secs) { WEATHER.rain = rain; WEATHER.t = secs || (rain ? 120 + Math.random() * 180 : 300 + Math.random() * 600); if (NET.host) NET.broadcast({ t: 'weather', rain, secs: WEATHER.t }); EV.emit('weather', { rain }); }
 function weatherTick(dt) {
   if (!NET.client) { WEATHER.t -= dt; if (WEATHER.t <= 0) setWeather(!WEATHER.rain); }
   WEATHER.k += ((WEATHER.rain ? 1 : 0) - WEATHER.k) * Math.min(1, dt * .4);
+  rainCacheT -= dt; if (rainCacheT <= 0) { rainCacheT = .5; rainCache.clear(); }
   if (!rainLines) { const N = 700, g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(new Float32Array(N * 6), 3)); rainLines = new THREE.LineSegments(g, new THREE.LineBasicMaterial({ color: 0x9fb8d8, transparent: true, opacity: 0, depthWrite: false })); rainLines.frustumCulled = false; rainLines.userData.d = Array.from({ length: N }, () => [Math.random() * 32 - 16, Math.random() * 24, Math.random() * 32 - 16, 14 + Math.random() * 6]); scene.add(rainLines); }
   rainLines.visible = WEATHER.k > .02; rainLines.material.opacity = .55 * WEATHER.k;
   if (rainLines.visible) { const a = rainLines.geometry.attributes.position.array, c = camera.position; let i = 0;
-    for (const d of rainLines.userData.d) { d[1] -= d[3] * dt; let wx = Math.floor(c.x + d[0]), wz = Math.floor(c.z + d[2]); const top = topAt(wx, wz) + 1; if (c.y + d[1] - 12 < top || d[1] < -12) { d[0] = Math.random() * 32 - 16; d[2] = Math.random() * 32 - 16; d[1] = 10 + Math.random() * 8; }
-      const x = c.x + d[0], y = c.y + d[1] - 4, z = c.z + d[2]; const under = y < topAt(Math.floor(x), Math.floor(z)) + 1; a[i++] = x; a[i++] = under ? -999 : y; a[i++] = z; a[i++] = x; a[i++] = under ? -999 : y - .55; a[i++] = z; }
+    for (const d of rainLines.userData.d) { d[1] -= d[3] * dt; let wx = Math.floor(c.x + d[0]), wz = Math.floor(c.z + d[2]); const top = rainTop(wx, wz) + 1; if (c.y + d[1] - 12 < top || d[1] < -12) { d[0] = Math.random() * 32 - 16; d[2] = Math.random() * 32 - 16; d[1] = 10 + Math.random() * 8; }
+      const x = c.x + d[0], y = c.y + d[1] - 4, z = c.z + d[2]; const under = y < rainTop(Math.floor(x), Math.floor(z)) + 1; a[i++] = x; a[i++] = under ? -999 : y; a[i++] = z; a[i++] = x; a[i++] = under ? -999 : y - .55; a[i++] = z; }
     rainLines.geometry.attributes.position.needsUpdate = true; }
   if (AC && !rainSrc) { try { rainSrc = AC.createBufferSource(); rainSrc.buffer = NOISE; rainSrc.loop = true; const f = AC.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = 1400; rainGain = AC.createGain(); rainGain.gain.value = 0; rainSrc.connect(f); f.connect(rainGain); rainGain.connect(MG); rainSrc.start(); } catch (e) { } }
-  if (rainGain) rainGain.gain.value = .16 * WEATHER.k * (player.p.y + 1 > topAt(Math.floor(player.p.x), Math.floor(player.p.z)) ? 1 : .35);
+  if (rainGain) rainGain.gain.value = .16 * WEATHER.k * (player.p.y + 1 > rainTop(Math.floor(player.p.x), Math.floor(player.p.z)) ? 1 : .35);
 }
 cmd(['weather', 'wetter'], { usage: '<clear|rain> [sekunden]', desc: 'Wetter ändern', complete: () => ['clear', 'rain'], run(a, ctx) { const w = (a[0] || '').toLowerCase(); if (!['clear', 'rain', 'klar', 'regen'].includes(w)) { ctx.out('Wetter: ' + (WEATHER.rain ? 'Regen' : 'klar') + ', wechselt in ' + Math.round(WEATHER.t) + ' s'); return; } const r = w === 'rain' || w === 'regen'; if (NET.client) { NET.send({ t: 'setweather', rain: r }); return; } setWeather(r, a[1] ? num(a[1]) : 0); ctx.out('Wetter: ' + (r ? 'Regen' : 'klar')); } });

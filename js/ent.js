@@ -122,7 +122,7 @@ const MOBT = {
 
 // ===================== Physik =====================
 function aabbHit(e) { // liefert true, wenn e mit Welt kollidiert
-  const x0 = Math.floor(e.p.x - e.hw), x1 = Math.floor(e.p.x + e.hw), y0 = Math.floor(e.p.y), y1 = Math.floor(e.p.y + e.h), z0 = Math.floor(e.p.z - e.hw), z1 = Math.floor(e.p.z + e.hw);
+  const x0 = Math.floor(e.p.x - e.hw), x1 = Math.floor(e.p.x + e.hw), y0 = Math.floor(e.p.y - .5), y1 = Math.floor(e.p.y + e.h), z0 = Math.floor(e.p.z - e.hw), z1 = Math.floor(e.p.z + e.hw);
   for (let y = y0; y <= y1; y++) for (let z = z0; z <= z1; z++) for (let x = x0; x <= x1; x++) { const bs = collBoxes(x, y, z); if (!bs) continue; for (const b of bs) if (e.p.x - e.hw < x + b[3] && e.p.x + e.hw > x + b[0] && e.p.y < y + b[4] && e.p.y + e.h > y + b[1] && e.p.z - e.hw < z + b[5] && e.p.z + e.hw > z + b[2]) return [x + b[0], y + b[1], z + b[2], x + b[3], y + b[4], z + b[5]]; }
   return null;
 }
@@ -141,7 +141,7 @@ function moveEnt(e, dt) {
   for (let s = 0; s < steps; s++) { axisMove(e, 'y', e.v.y * dt / steps); axisMove(e, 'x', e.v.x * dt / steps); axisMove(e, 'z', e.v.z * dt / steps); }
   if (e.p.y < -30) e.voided = true;
 }
-const inWater = (x, y, z) => getB(Math.floor(x), Math.floor(y), Math.floor(z)) === 22;
+const inWater = (x, y, z) => { const b = getB(Math.floor(x), Math.floor(y), Math.floor(z)); return b === 22 || b === 83; };
 const isSolidAt = (x, y, z) => BD[getB(Math.floor(x), Math.floor(y), Math.floor(z))].solid;
 
 // ===================== Partikel =====================
@@ -158,12 +158,13 @@ class Mob {
   constructor(type, x, y, z) {
     const C = MOBT[type]; this.type = type; this.C = C; this.p = new V3(x, y, z); this.v = new V3(); this.hw = C.hw; this.h = C.h; this.hp = C.hp;
     this.yaw = Math.random() * 6.28; this.tyaw = this.yaw; this.mv = 0; this.phase = 0; this.timer = 1 + Math.random() * 3; this.walking = false; this.panic = 0; this.hurt = 0; this.dead = 0; this.cd = 1; this.burnT = 0; this.burning = false;
-    this.sndT = 4 + Math.random() * 10; this.m = C.build(); this.g = this.m.g; scene.add(this.g); this.mats = []; this.g.traverse(o => { if (o.material) [].concat(o.material).forEach(m => this.mats.push(m)); });
+    this.sndT = 4 + Math.random() * 10; this.m = C.build(); this.g = this.m.g; scene.add(this.g); this.mats = []; this.g.traverse(o => { if (o.material) [].concat(o.material).forEach(m => { if (m.emissive && !this.mats.includes(m)) { m.userData.e0 = m.userData.e0 || m.emissive.clone(); this.mats.push(m); } }); });
   }
   damage(n, from) {
-    if (this.dead || this.hurt > .35) return; this.hp -= n; this.hurt = .5; sfx(this.C.snd, this.p, .9, 1.35);
-    if (from) { const dx = this.p.x - from.x, dz = this.p.z - from.z, d = Math.hypot(dx, dz) || 1; this.v.x = dx / d * 7; this.v.z = dz / d * 7; this.v.y = 5.5; }
-    if (this.C.passive) this.panic = 4; else this.aggro = true;
+    if (this.dead || this.hurt > .35) return; if (this.shielded) { this.hurt = .5; particles(this.p.x, this.p.y + this.h / 2, this.p.z, [1, .85, .4], 6, .5, 1); sfx('crystal', this.p, .5, 1.5); return; }
+    if (this.C.armor) n *= 1 - this.C.armor; this.hp -= n; this.hurt = .5; sfx(this.C.snd, this.p, .9, 1.35);
+    if (from && !this.C.noKnock) { const dx = this.p.x - from.x, dz = this.p.z - from.z, d = Math.hypot(dx, dz) || 1; this.v.x = dx / d * 7; this.v.z = dz / d * 7; this.v.y = 5.5; }
+    if (this.C.passive) this.panic = 4; else this.aggro = true; if (this.C.onHurt) this.C.onHurt(this, from);
     if (this.hp <= 0) { this.dead = .001; sfx(this.C.snd, this.p, 1, .7); }
   }
   remove() { scene.remove(this.g); mobs.splice(mobs.indexOf(this), 1); }
@@ -171,7 +172,7 @@ class Mob {
     const C = this.C, pl = player; const dx = pl.p.x - this.p.x, dz = pl.p.z - this.p.z, dy = pl.p.y - this.p.y, dist = Math.hypot(dx, dz);
     if (this.voided) { this.remove(); return; }
     if (dist > 90 && C.passive) { this.g.visible = false; return; } this.g.visible = true;
-    if (C.hostile && dist > 72) { this.remove(); return; }
+    if (C.hostile && dist > 72 && !C.boss) { this.remove(); return; }
     if (this.dead) {
       this.dead += dt; this.g.rotation.z = Math.min(Math.PI / 2, this.dead * 4);
       this.mats.forEach(m => m.emissive.setRGB(.6, 0, 0));
@@ -184,12 +185,13 @@ class Mob {
     this.hurt = Math.max(0, this.hurt - dt); this.cd -= dt; this.timer -= dt; this.panic -= dt;
     let speed = 0, moveYaw = this.yaw;
     const water = inWater(this.p.x, this.p.y + .3, this.p.z);
-    if (C.passive) {
+    if (C.ai) { const r = C.ai(this, dt, { dx, dz, dy, dist }) || {}; speed = r.speed || 0; moveYaw = r.yaw ?? this.yaw; }
+    else if (C.passive) {
       if (this.panic > 0) { if (this.timer < 0) { this.tyaw = Math.atan2(-dx, -dz) + (Math.random() - .5) * 1.6; this.timer = .6; } speed = C.speed * 2.2; }
       else { if (this.timer < 0) { this.walking = Math.random() < .55; this.tyaw = Math.random() * Math.PI * 2; this.timer = 2 + Math.random() * 4; } speed = this.walking ? C.speed : 0; }
       moveYaw = this.tyaw;
     } else {
-      const sees = pl.alive && (pl.gm === 0 || pl.gm === 2) && dist < (C.archer ? 18 : 22) && Math.abs(dy) < 10;
+      const sees = pl.alive && (pl.gm === 0 || pl.gm === 2) && (!C.dayNeutral || !isDay() || this.aggro) && (!C.neutral || this.aggro) && dist < (C.archer ? 18 : 22) && Math.abs(dy) < 10;
       if (sees) {
         this.tyaw = Math.atan2(dx, dz);
         if (C.archer) {
@@ -201,12 +203,13 @@ class Mob {
           if (los && this.cd <= 0) { this.cd = 1.8 + Math.random() * .8; this.shoot(); }
         } else {
           speed = C.speed; moveYaw = this.tyaw;
-          if (dist < 1.3 && Math.abs(dy) < 1.7 && this.cd <= 0) { this.cd = 1; pl.damage(3, this.p, true); this.swing = .3; }
+          if (dist < (C.reach || 1.3) && Math.abs(dy) < 1.7 && this.cd <= 0) { this.cd = 1; pl.damage(C.dmg || 3, this.p, true); if (C.onHit) C.onHit(this); this.swing = .3; }
         }
       } else { this.aim = false; if (this.timer < 0) { this.walking = Math.random() < .5; this.tyaw = Math.random() * 6.28; this.timer = 3 + Math.random() * 4; } speed = this.walking ? C.speed * .4 : 0; moveYaw = this.tyaw; }
       // Sonnenlicht verbrennt Untote
-      if (isDay() && !WEATHER.rain && this.p.y + 1.5 > topAt(Math.floor(this.p.x), Math.floor(this.p.z)) && !water) { this.burning = true; this.burnT -= dt; if (this.burnT < 0) { this.burnT = 1; this.hp -= 1; this.hurt = .2; sfx('fire', this.p, .8); particles(this.p.x, this.p.y + 1, this.p.z, [1, .55, .1], 4, .3, 2); if (this.hp <= 0) { this.dead = .001; sfx(C.snd, this.p, 1, .7); } } } else this.burning = false;
+      if (!C.noBurn && isDay() && !WEATHER.rain && this.p.y + 1.5 > topAt(Math.floor(this.p.x), Math.floor(this.p.z)) && !water) { this.burning = true; this.burnT -= dt; if (this.burnT < 0) { this.burnT = 1; this.hp -= 1; this.hurt = .2; sfx('fire', this.p, .8); particles(this.p.x, this.p.y + 1, this.p.z, [1, .55, .1], 4, .3, 2); if (this.hp <= 0) { this.dead = .001; sfx(C.snd, this.p, 1, .7); } } } else this.burning = false;
     }
+    if (this.fireT > 0 && C.fireImmune) this.fireT = 0;
     if (this.fireT > 0) { this.fireT -= dt; this.burning = true; this.fireTick = (this.fireTick || 0) - dt; if (this.fireTick <= 0) { this.fireTick = 1; this.hp -= 1; this.hurt = .2; particles(this.p.x, this.p.y + 1, this.p.z, [1, .55, .1], 4, .3, 2); if (this.hp <= 0) { this.dead = .001; sfx(C.snd, this.p, 1, .7); } } }
     if (C.update) C.update(this, dt);
     let dyaw = ((this.tyaw - this.yaw + Math.PI * 3) % (Math.PI * 2)) - Math.PI; this.yaw += dyaw * Math.min(1, dt * 6);
@@ -218,22 +221,24 @@ class Mob {
     }
     const tvx = Math.sin(moveYaw) * speed, tvz = Math.cos(moveYaw) * speed; const k = this.hurt > .2 ? dt * 1 : Math.min(1, dt * (this.onGround ? 10 : 3));
     this.v.x += (tvx - this.v.x) * k; this.v.z += (tvz - this.v.z) * k;
-    if (water) { this.v.y = Math.min(this.v.y + 30 * dt, 2.2); this.v.x *= .9; this.v.z *= .9; } else this.v.y -= 28 * dt;
+    if (C.fly) { const ty = this.ty ?? this.p.y; this.v.y += ((ty - this.p.y) * 1.5 - this.v.y) * Math.min(1, dt * 2); }
+    else if (water) { this.v.y = Math.min(this.v.y + 30 * dt, 2.2); this.v.x *= .9; this.v.z *= .9; } else this.v.y -= 28 * (typeof gravAt === 'function' ? gravAt(this.p.x) : 1) * dt;
     if (this.type === 'chicken' && this.v.y < -2.5) this.v.y = -2.5;
     if (this.hitWall && this.onGround && speed > 0) this.v.y = 8.2;
     const prevY = this.v.y; moveEnt(this, dt);
     // Animation
     const hs = Math.hypot(this.v.x, this.v.z); this.phase += hs * dt * 5; const sw = Math.sin(this.phase) * Math.min(.8, hs * .5);
     this.g.position.copy(this.p); this.g.rotation.y = this.yaw;
-    const L = this.m.legs; if (L.length === 4) { L[0].rotation.x = L[3].rotation.x = sw; L[1].rotation.x = L[2].rotation.x = -sw; } else { L[0].rotation.x = sw; L[1].rotation.x = -sw; }
+    const L = this.m.legs || []; if (L.length === 4) { L[0].rotation.x = L[3].rotation.x = sw; L[1].rotation.x = L[2].rotation.x = -sw; } else if (L.length === 2) { L[0].rotation.x = sw; L[1].rotation.x = -sw; } else L.forEach((l, i) => { l.rotation.y = ((i >> 1) % 2 ? sw : -sw) * .5 * (i % 2 ? 1 : -1); });
+    if (C.anim) C.anim(this, dt, sw);
     if (this.m.wings) this.m.wings.forEach((w, i) => w.rotation.z = (i ? -1 : 1) * (this.onGround ? 0 : Math.abs(Math.sin(performance.now() / 50)) * 1.2));
     if (this.m.arms) {
       if (this.type === 'zombie') { this.swing = Math.max(0, (this.swing || 0) - dt); this.m.arms.forEach((a, i) => { a.rotation.x = -Math.PI / 2 + Math.sin(performance.now() / 300 + i) * .08 + (this.swing || 0) * 1.5; }); }
       else { this.m.arms.forEach((a, i) => { a.rotation.x = this.aim ? -Math.PI / 2 : (i ? sw : -sw); a.rotation.z = this.aim ? (i ? .4 : -.15) : 0; }); }
     }
     if (C.passive && this.m.head) this.m.head.rotation.x = (!this.walking && this.panic <= 0 && this.type !== 'chicken') ? .35 + Math.sin(performance.now() / 400) * .1 : 0;
-    { const r = lightRaw(Math.floor(this.p.x), Math.floor(this.p.y + .5), Math.floor(this.p.z)); const br = r < 0 ? 1 : Math.min(1, Math.max(.1, LCURVE[r >> 4], LCURVE[r & 15] * 1.1)); if (Math.abs(br - (this.lb ?? -1)) > .02) { this.lb = br; this.mats.forEach(m => m.color.setScalar(br)); } }
-    const em = this.hurt > 0 ? .55 : this.burning ? .25 : 0; this.mats.forEach(m => m.emissive.setRGB(em, this.burning && !this.hurt ? em * .5 : 0, 0));
+    { const r = lightRaw(Math.floor(this.p.x), Math.floor(this.p.y + .5), Math.floor(this.p.z)); const br = r < 0 ? 1 : Math.min(1, Math.max(.1, LCURVE[r >> 4], LCURVE[r & 15] * 1.1)); if (Math.abs(br - (this.lb ?? -1)) > .02) { this.lb = br; this.mats.forEach(m => { const c0 = m.userData.c0 || (m.userData.c0 = m.color.clone()); m.color.copy(c0).multiplyScalar(br); }); } }
+    const em = this.hurt > 0 ? .55 : this.burning ? .25 : 0; this.mats.forEach(m => { const e0 = m.userData.e0; m.emissive.setRGB(e0.r + em, e0.g + (this.burning && !this.hurt ? em * .5 : 0), e0.b); });
     this.sndT -= dt; if (this.sndT < 0) { this.sndT = 6 + Math.random() * 10; sfx(C.snd, this.p, .8, .9 + Math.random() * .2); }
   }
   shoot() {

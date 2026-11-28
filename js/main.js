@@ -5,10 +5,10 @@ document.body.prepend(renderer.domElement);
 const scene = new THREE.Scene(); const camera = new THREE.PerspectiveCamera(72, innerWidth / innerHeight, .05, 500); scene.add(camera);
 addEventListener('resize', () => { renderer.setSize(innerWidth, innerHeight); camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); });
 const atlasTex = new THREE.CanvasTexture(atlas); atlasTex.magFilter = THREE.NearestFilter; atlasTex.minFilter = THREE.NearestFilter; atlasTex.generateMipmaps = false;
-const UNI = { map: { value: atlasTex }, uDay: { value: 1 }, fogColor: { value: new THREE.Color(0x9cc8ff) }, fogNear: { value: 40 }, fogFar: { value: 62 }, uAlpha: { value: 1 } };
+const UNI = { map: { value: atlasTex }, uDay: { value: 1 }, uMin: { value: .045 }, fogColor: { value: new THREE.Color(0x9cc8ff) }, fogNear: { value: 40 }, fogFar: { value: 62 }, uAlpha: { value: 1 } };
 const VS = `attribute vec3 light;varying vec2 vUv;varying vec3 vL;varying float vD;void main(){vUv=uv;vL=light;vec4 mv=modelViewMatrix*vec4(position,1.);vD=length(mv.xyz);gl_Position=projectionMatrix*mv;}`;
-const FS = `uniform sampler2D map;uniform float uDay,fogNear,fogFar,uAlpha;uniform vec3 fogColor;varying vec2 vUv;varying vec3 vL;varying float vD;
-void main(){vec4 t=texture2D(map,vUv);if(t.a<.5)discard;float s=vL.y*uDay;float tl=vL.z*1.05;float l=max(max(s,tl),.045);vec3 c=t.rgb*vL.x*l;if(tl>s)c*=vec3(1.12,1.,.82);
+const FS = `uniform sampler2D map;uniform float uDay,uMin,fogNear,fogFar,uAlpha;uniform vec3 fogColor;varying vec2 vUv;varying vec3 vL;varying float vD;
+void main(){vec4 t=texture2D(map,vUv);if(t.a<.5)discard;float s=vL.y*uDay;float tl=vL.z*1.05;float l=max(max(s,tl),uMin);vec3 c=t.rgb*vL.x*l;if(tl>s)c*=vec3(1.12,1.,.82);
 float f=smoothstep(fogNear,fogFar,vD);gl_FragColor=vec4(mix(c,fogColor,f),uAlpha);}`;
 const chunkMat = new THREE.ShaderMaterial({ uniforms: UNI, vertexShader: VS, fragmentShader: FS });
 const waterMat = new THREE.ShaderMaterial({ uniforms: Object.assign({}, UNI, { uAlpha: { value: .72 } }), vertexShader: VS, fragmentShader: FS, transparent: true, depthWrite: false });
@@ -88,12 +88,12 @@ function prepareWorld() {
 
 // ===================== Chunks verwalten =====================
 let lastC = null;
-getB = function (x, y, z) { if (y < 0) return 21; if (y >= WH) return 0; const cx = x >> 4, cz = z >> 4; let c = lastC; if (!c || c.cx !== cx || c.cz !== cz) { c = chunks.get(cx + ',' + cz); if (!c) return 0; lastC = c; } return c.d[(y * CH + (z & 15)) * CH + (x & 15)]; };
+getB = function (x, y, z) { if (y < 0) return 0; if (y >= WH) return 0; const cx = x >> 4, cz = z >> 4; let c = lastC; if (!c || c.cx !== cx || c.cz !== cz) { c = chunks.get(cx + ',' + cz); if (!c) return 0; lastC = c; } return c.d[(y * CH + (z & 15)) * CH + (x & 15)]; };
 function applyMesh(c) {
   const [g, w] = buildChunk(c);
   if (c.mesh) { scene.remove(c.mesh); c.mesh.geometry.dispose(); c.mesh = null; } if (c.wmesh) { scene.remove(c.wmesh); c.wmesh.geometry.dispose(); c.wmesh = null; }
-  if (g) { c.mesh = new THREE.Mesh(g, chunkMat); c.mesh.matrixAutoUpdate = false; scene.add(c.mesh); }
-  if (w) { c.wmesh = new THREE.Mesh(w, waterMat); c.wmesh.matrixAutoUpdate = false; c.wmesh.renderOrder = 1; scene.add(c.wmesh); }
+  if (g) { c.mesh = new THREE.Mesh(g, chunkMat); c.mesh.position.set(c.cx * CH, 0, c.cz * CH); c.mesh.updateMatrix(); c.mesh.matrixAutoUpdate = false; scene.add(c.mesh); }
+  if (w) { c.wmesh = new THREE.Mesh(w, waterMat); c.wmesh.position.set(c.cx * CH, 0, c.cz * CH); c.wmesh.updateMatrix(); c.wmesh.matrixAutoUpdate = false; c.wmesh.renderOrder = 1; scene.add(c.wmesh); }
   c.dirty = false;
   if (!c.spawned) { c.spawned = true; spawnAnimals(c); }
 }
@@ -112,7 +112,7 @@ function updateChunks() {
 // Lichtlevel 0–15 wie bei Minecraft: Himmelslicht (abhängig von Tageszeit) oder Blocklicht (Fackeln, Öfen …)
 function lightRaw(x, y, z) { if (y >= WH) return 0xF0; if (y < 0) return 0; const c = chunks.get(ck(x >> 4, z >> 4)); if (!c || !c.light) return -1; return c.light[(y * CH + (z & 15)) * CH + (x & 15)]; }
 const dayF = () => clamp(sunY() * 3 + .45, .1, 1) * (1 - .3 * WEATHER.k);
-function blockLight(x, y, z) { const r = lightRaw(x, y, z); if (r >= 0) return r & 15; let best = 0; for (const [k, s] of TORCHES) { const i = k.indexOf(','), j = k.lastIndexOf(','); const d = Math.abs(+k.slice(0, i) - x) + Math.abs(+k.slice(i + 1, j) - y) + Math.abs(+k.slice(j + 1) - z); if (d < s[1]) best = Math.max(best, s[0] * (1 - d / s[1])); } return Math.round(best * 15); }
+function blockLight(x, y, z) { const r = lightRaw(x, y, z); if (r >= 0) return r & 15; let best = 0; for (const [k, s] of TORCHES.near(x - 16, z - 16, 32)) { const i = k.indexOf(','), j = k.lastIndexOf(','); const d = Math.abs(+k.slice(0, i) - x) + Math.abs(+k.slice(i + 1, j) - y) + Math.abs(+k.slice(j + 1) - z); if (d < s[1]) best = Math.max(best, s[0] * (1 - d / s[1])); } return Math.round(best * 15); }
 function skyLight(x, y, z) { const r = lightRaw(x, y, z); return Math.round((r >= 0 ? r >> 4 : skyL(x, y, z) * 15) * dayF()); }
 function lightAt(x, y, z) { return Math.max(blockLight(x, y, z), skyLight(x, y, z)); }
 function groundOK(x, y, z) { const b = getB(x, y - 1, z); return (b === 1 || b === 37) && !BD[getB(x, y, z)].solid && !BD[getB(x, y + 1, z)].solid && getB(x, y, z) !== 22; }
@@ -130,16 +130,16 @@ function spawnLoop(dt) {
       for (let tries = 0; tries < 6; tries++) {
         const a = Math.random() * 6.283, d = WTYPE === 'sky' ? 10 + Math.random() * 16 : 18 + Math.random() * 22; const x = Math.floor(player.p.x + Math.cos(a) * d), z = Math.floor(player.p.z + Math.sin(a) * d);
         if (!chunks.has(ck(x >> 4, z >> 4))) continue;
-        let y; if (Math.random() < (night ? .7 : .4)) y = topAt(x, z) + 1; else y = Math.floor(Math.random() * Math.max(4, topAt(x, z) - 6)) + 4; // auch tagsüber, wenn es dunkel genug ist
-        const below = BD[getB(x, y - 1, z)]; if (!below.opaque || BD[getB(x, y, z)].solid || BD[getB(x, y + 1, z)].solid || getB(x, y, z) === 22 || getB(x, y - 1, z) === 9 || getB(x, y - 1, z) === 12) continue;
-        if (lightAt(x, y, z) > RULES.spawnLightLevel) continue; // zu hell: kein Monster
-        mobs.push(new Mob(Math.random() < .55 ? 'zombie' : 'skeleton', x + .5, y, z + .5)); break;
+        let y = typeof pickSpawnY === 'function' ? pickSpawnY(x, z, night) : null; if (y != null) { } else if (Math.random() < (night ? .7 : .4)) y = topAt(x, z) + 1; else y = Math.floor(Math.random() * Math.max(4, topAt(x, z) - 6)) + 4; // auch tagsüber, wenn es dunkel genug ist
+        const below = BD[getB(x, y - 1, z)]; if (!below.opaque || BD[getB(x, y, z)].solid || BD[getB(x, y + 1, z)].solid || BD[getB(x, y, z)].fluid || getB(x, y - 1, z) === 83 || getB(x, y - 1, z) === 9 || getB(x, y - 1, z) === 12) continue;
+        if (lightAt(x, y, z) > (typeof dimKind === 'function' && dimKind(x) === 'nether' ? 11 : RULES.spawnLightLevel)) continue; // zu hell: kein Monster
+        const typ = typeof pickHostile === 'function' ? pickHostile(x, y, z) : (Math.random() < .55 ? 'zombie' : 'skeleton'); const mb = new Mob(typ, x + .5, MOBT[typ].fly ? y + 3 : y, z + .5); mobs.push(mb); break;
       }
     }
   }
   if (passiveT < 0) {
     passiveT = WTYPE === 'sky' ? 45 : 25; const pas = mobs.filter(m => m.C.passive && m.p.distanceTo(player.p) < 64).length;
-    if (pas < (WTYPE === 'sky' ? 4 : 10) && RULES.doMobSpawning) { const a = Math.random() * 6.283, d = WTYPE === 'sky' ? 2 + Math.random() * 12 : 26 + Math.random() * 20; const x = Math.floor(player.p.x + Math.cos(a) * d), z = Math.floor(player.p.z + Math.sin(a) * d); const y = topAt(x, z) + 1; if (chunks.has(ck(x >> 4, z >> 4)) && groundOK(x, y, z) && lightAt(x, y, z) >= 9) { const ty = ['pig', 'cow', 'sheep', 'chicken'][Math.floor(Math.random() * 4)]; for (let i = 0; i < (WTYPE === 'sky' ? 1 : 3); i++) mobs.push(new Mob(ty, x + .5 + i * .3, y, z + .5)); } }
+    if (pas < (WTYPE === 'sky' ? 4 : 10) && RULES.doMobSpawning && (typeof dimKind !== 'function' || dimKind(player.p.x) === 'overworld' || (dimKind(player.p.x) === 'random' && dimParams(dimIdx(player.p.x)).animals))) { const a = Math.random() * 6.283, d = WTYPE === 'sky' ? 2 + Math.random() * 12 : 26 + Math.random() * 20; const x = Math.floor(player.p.x + Math.cos(a) * d), z = Math.floor(player.p.z + Math.sin(a) * d); const y = topAt(x, z) + 1; if (chunks.has(ck(x >> 4, z >> 4)) && groundOK(x, y, z) && lightAt(x, y, z) >= 9) { const ty = ['pig', 'cow', 'sheep', 'chicken'][Math.floor(Math.random() * 4)]; for (let i = 0; i < (WTYPE === 'sky' ? 1 : 3); i++) mobs.push(new Mob(ty, x + .5 + i * .3, y, z + .5)); } }
   }
 }
 
@@ -300,7 +300,7 @@ function raycast(o, d, max) {
   let tx = (sx > 0 ? x + 1 - o.x : o.x - x) * tdx, ty = (sy > 0 ? y + 1 - o.y : o.y - y) * tdy, tz = (sz > 0 ? z + 1 - o.z : o.z - z) * tdz; let n = [0, 0, 0], t = 0;
   for (let i = 0; i < 64 && t <= max; i++) {
     const id = getB(x, y, z);
-    if (id && id !== 22) { const b = BD[id]; if (b.shape === 'cube') return { x, y, z, id, n, t }; const bs = shapeBoxes(id, getM(x, y, z)); if (bs) for (const bb of bs) { const h = rayBox(o, d, [x + bb[0], y + bb[1], z + bb[2], x + bb[3], y + bb[4], z + bb[5]]); if (h && h.t <= max) return { x, y, z, id, n: h.n, t: h.t, box: bb }; } }
+    if (id && !BD[id].fluid) { const b = BD[id]; if (b.shape === 'cube') return { x, y, z, id, n, t }; const bs = shapeBoxes(id, getM(x, y, z), x, y, z); if (bs) for (const bb of bs) { const h = rayBox(o, d, [x + bb[0], y + bb[1], z + bb[2], x + bb[3], y + bb[4], z + bb[5]]); if (h && h.t <= max) return { x, y, z, id, n: h.n, t: h.t, box: bb }; } }
     if (tx < ty && tx < tz) { x += sx; t = tx; tx += tdx; n = [-sx, 0, 0]; } else if (ty < tz) { y += sy; t = ty; ty += tdy; n = [0, -sy, 0]; } else { z += sz; t = tz; tz += tdz; n = [0, 0, -sz]; }
   }
   return null;
@@ -346,13 +346,15 @@ function interact() {
   if (u === 'bed') { player.spawn = [x + .5, y + 1, z + .5]; if (sunY() < -.02) { if (mobs.some(m => m.C.hostile && !m.dead && m.p.distanceTo(player.p) < 8)) { toast('Du kannst jetzt nicht schlafen, Monster sind in der Nähe'); return true; } sleep(); } else toast('Spawnpunkt gesetzt. Schlafen geht nur nachts.'); return true; }
   return false;
 }
-function sleep() { $('fade').style.opacity = 1; sfx('sleep', null, .8); setTimeout(() => { dayT = 0.01; mobs.filter(m => m.C.hostile).forEach(m => m.remove()); saveGame(); toast('Guten Morgen!'); $('fade').style.opacity = 0; }, 1300); }
+function sleep() { $('fade').style.opacity = 1; sfx('sleep', null, .8); setTimeout(() => { dayT = 0.01; mobs.filter(m => m.C.hostile && !m.C.boss).forEach(m => m.remove()); saveGame(); toast('Guten Morgen!'); $('fade').style.opacity = 0; }, 1300); }
 function place() {
   if (player.gm === 2 || player.gm === 3) return false;
   const s = held(); if (!s || !target) return false; const it = IT[s.id]; if (!it.block) return false; const bid = it.block;
   let x = target.x + target.n[0], y = target.y + target.n[1], z = target.z + target.n[2];
   if (replaceable(target.id)) { x = target.x; y = target.y; z = target.z; }
-  if (y < 0 || y >= WH || !replaceable(getB(x, y, z))) return false;
+  if (y < 0) { toast('Unter Höhe 0 kann man nicht bauen – dort ist nur die Leere'); return true; }
+  if (y >= WH) { toast('Höher als ' + (WH - 1) + ' kann man nicht bauen'); return true; }
+  if (!replaceable(getB(x, y, z))) return false;
   const f = facing(); let m = 0;
   if (bid === 16 || BD[bid].oriented) m = (f + 2) % 4; else if (bid === 14) m = f & 1; else if (bid === 24 || bid === 26) m = f; else if (bid === 23) m = f;
   if (entBlocks(x, y, z, bid, m)) return false;
@@ -387,26 +389,32 @@ function updatePlayer(dt) {
   const pl = player; if (!pl.alive) return;
   pl.hurtT = Math.max(0, pl.hurtT - dt);
   const ctl = !gui; const f = new V3(-Math.sin(pl.yaw), 0, -Math.cos(pl.yaw)), r = new V3(Math.cos(pl.yaw), 0, -Math.sin(pl.yaw));
-  let mx = 0, mz = 0; if (ctl) { if (keys.KeyW) mz += 1; if (keys.KeyS) mz -= 1; if (keys.KeyD) mx += 1; if (keys.KeyA) mx -= 1; if (keys.ArrowLeft) pl.yaw += dt * 2.2; if (keys.ArrowRight) pl.yaw -= dt * 2.2; if (keys.ArrowUp) pl.pitch = Math.min(1.55, pl.pitch + dt * 1.8); if (keys.ArrowDown) pl.pitch = Math.max(-1.55, pl.pitch - dt * 1.8); }
+  let mx = 0, mz = 0; if (ctl) { if (KB.down('vor')) mz += 1; if (KB.down('zurueck')) mz -= 1; if (KB.down('rechts')) mx += 1; if (KB.down('links')) mx -= 1; if (keys.ArrowLeft) pl.yaw += dt * 2.2; if (keys.ArrowRight) pl.yaw -= dt * 2.2; if (keys.ArrowUp) pl.pitch = Math.min(1.55, pl.pitch + dt * 1.8); if (keys.ArrowDown) pl.pitch = Math.max(-1.55, pl.pitch - dt * 1.8); }
   const flying = pl.flying && (pl.gm === 1 || pl.gm === 3 || pl.canFly); if (!flying) pl.flying = false;
-  pl.sneak = ctl && !flying && !!(keys.ShiftLeft || keys.ShiftRight);
+  pl.sneak = ctl && !flying && KB.down('schleichen');
   if (mz <= 0 || (pl.food <= 6 && pl.gm === 0) || pl.sneak) pl.sprint = false;
   const water = inWater(pl.p.x, pl.p.y + .4, pl.p.z), headW = inWater(pl.p.x, pl.p.y + 1.62, pl.p.z) && pl.gm !== 3;
   let sp = flying ? (pl.sprint ? 21 : 10.9) * (pl.gm === 3 ? 1.25 : 1) : pl.sneak ? 1.4 : pl.sprint ? 5.7 : 4.3; if (!flying) { if (eatT > 0 || bowT > 0) sp *= .35; if (water) sp *= .55; }
   const len = Math.hypot(mx, mz) || 1; const tvx = (f.x * mz + r.x * mx) / len * sp, tvz = (f.z * mz + r.z * mx) / len * sp;
   const acc = Math.min(1, dt * (flying ? 8 : pl.onGround ? 14 : water ? 4 : 2.5)); pl.v.x += (tvx * (mx || mz ? 1 : 0) - pl.v.x) * acc; pl.v.z += (tvz * (mx || mz ? 1 : 0) - pl.v.z) * acc;
-  if (flying) { const up = ctl && keys.Space ? 1 : 0, dn = ctl && (keys.ShiftLeft || keys.ShiftRight) ? 1 : 0; pl.v.y += ((up - dn) * 8.5 - pl.v.y) * Math.min(1, dt * 10); pl.fallY = null; }
-  else if (water) { pl.v.y -= 9 * dt; pl.v.y *= .92; if (ctl && keys.Space) pl.v.y = Math.min(pl.v.y + 26 * dt, 3.4); pl.fallY = null; }
-  else { pl.v.y -= 28 * dt; if (pl.v.y < -60) pl.v.y = -60; if (ctl && keys.Space && pl.onGround) { pl.v.y = 8.6; pl.exh += pl.sprint ? .2 : .05; if (pl.sprint) { pl.v.x += f.x * 1.5; pl.v.z += f.z * 1.5; } } }
+  if (flying) { const up = ctl && KB.down('springen') ? 1 : 0, dn = ctl && KB.down('schleichen') ? 1 : 0; pl.v.y += ((up - dn) * 8.5 - pl.v.y) * Math.min(1, dt * 10); pl.fallY = null; }
+  else if (water) { pl.v.y -= 9 * dt; pl.v.y *= .92; if (ctl && KB.down('springen')) pl.v.y = Math.min(pl.v.y + 26 * dt, 3.4); pl.fallY = null; }
+  else { pl.v.y -= 28 * (typeof gravAt === 'function' ? gravAt(pl.p.x) : 1) * dt; if (pl.v.y < -60) pl.v.y = -60; if (ctl && KB.down('springen') && pl.onGround) { pl.v.y = 8.6 - 14 * (typeof gravAt === 'function' ? gravAt(pl.p.x) : 1) * Math.min(dt, .05); /* gleiche Sprunghöhe bei jeder Bildrate */ pl.exh += pl.sprint ? .2 : .05; if (pl.sprint) { pl.v.x += f.x * 1.5; pl.v.z += f.z * 1.5; } } }
   if (!flying && water !== pl.inWaterPrev && water && pl.v.y < -4) sfx('splash', null, .8); pl.inWaterPrev = water;
   const ox = pl.p.x, oz = pl.p.z;
   if (pl.gm === 3) { pl.p.addScaledVector(pl.v, dt); pl.onGround = false; if (pl.p.y < -5) pl.p.y = -5; if (pl.p.y > WH + 40) pl.p.y = WH + 40; }
   else {
-    const wasGround = pl.onGround; moveEnt(pl, dt); if (flying && pl.onGround && pl.gm === 1 && !keys.Space) pl.flying = false;
+    const wasGround = pl.onGround; moveEnt(pl, dt); if (flying && pl.onGround && pl.gm === 1 && !KB.down('springen')) pl.flying = false;
     if (pl.sneak && wasGround && !water) { const test = (x, z) => { const sv = pl.p.clone(); pl.p.set(x, pl.p.y - .1, z); const h = aabbHit(pl); pl.p.copy(sv); return h; }; if (!test(pl.p.x, pl.p.z)) { if (test(ox, pl.p.z)) pl.p.x = ox; else if (test(pl.p.x, oz)) pl.p.z = oz; else { pl.p.x = ox; pl.p.z = oz; } pl.onGround = true; } }
     if (!pl.onGround && !water && !flying) { if (pl.fallY === null || pl.p.y > pl.fallY) pl.fallY = pl.p.y; }
-    else if (pl.onGround) { if (pl.fallY !== null) { const fd = pl.fallY - pl.p.y; if (fd > 3.4) { pl.hurtT = 0; pl.damage(Math.floor(fd - 3), null, false, 'fall'); } } pl.fallY = null; }
-    if (pl.p.y < -12) { die('Du bist ins Leere gefallen.'); return; }
+    else if (pl.onGround) { if (pl.fallY !== null) { const fd = pl.fallY - pl.p.y; if (fd > 3.4) { let fdmg = Math.floor(fd - 3); if (pl.voidWrap) { if (Math.min(pl.hp, pl.wrapHp ?? pl.hp) < (pl.maxHp || 20) / 2) { pl.fallY = null; pl.voidWrap = false; die('Mit weniger als der Hälfte deiner Leben überlebt man den Sturz aus dem Himmel nicht.'); return; } fdmg = Math.min(fdmg, Math.max(0, Math.ceil(pl.hp) - 2)); } /* ab 50 % Leben bleibt nach dem Leere-Sturz immer mindestens 1 Herz */ if (fdmg > 0) { pl.hurtT = 0; pl.damage(fdmg, null, false, 'fall'); } } } pl.fallY = null; pl.voidWrap = false; }
+    // Leere: unter Höhe 0 gibt es keinen Boden. Ab Höhe -8 schadet die Leere, ab -48 ist man verloren.
+    // Skyblock: Wer in die Leere fällt, stürzt an derselben X/Z-Stelle von oben wieder herein
+    const skyWrap = WTYPE === 'sky' && (typeof dimKind !== 'function' || dimKind(pl.p.x) === 'overworld');
+    if (skyWrap && pl.p.y < -16 && pl.gm !== 3) {       pl.p.y = WH + 24; pl.v.set(pl.v.x * .3, Math.max(pl.v.y, -14), pl.v.z * .3); pl.fallY = pl.p.y; if (!pl.voidWrap) pl.wrapHp = pl.hp; pl.voidWrap = true; voidK = 0;
+      particles(pl.p.x, pl.p.y + 1, pl.p.z, [.6, .5, .9], 20, 1, 1, 0); sfx('sleep', null, .5, 1.6); toast('Die Leere spuckt dich oben wieder aus …'); }
+    if (pl.p.y < -8 && !skyWrap && (pl.gm === 0 || pl.gm === 2)) { voidT -= dt; if (voidT <= 0) { voidT = .5; pl.hurtT = 0; pl.damage(4, null, false, 'void'); } }
+    if (pl.p.y < -48 && !skyWrap) { die('Du bist ins Leere gefallen.'); return; }
   }
   // Schritte
   const hv = Math.hypot(pl.p.x - ox, pl.p.z - oz); if (pl.onGround && !water) { pl.stepD += hv; pl.exh += hv * (pl.sprint ? .1 : .01); if (pl.stepD > 1.7) { pl.stepD = 0; const b = BD[getB(Math.floor(pl.p.x), Math.floor(pl.p.y - .2), Math.floor(pl.p.z))]; sfx('step', null, 1, 1, b.snd); } }
@@ -437,7 +445,7 @@ function updatePlayer(dt) {
     if (rmb) {
       const it = s && IT[s.id];
       if (targetMob && useCd <= 0 && !EV.emit('interactMob', { mob: targetMob, stack: s })) { useCd = .4; }
-      else if (it && it.food && pl.gm !== 1 && !(target && BD[target.id].use && !pl.sneak && eatT === 0)) {
+      else if (it && it.food && pl.gm !== 1 && !(target && BD[target.id].use && !pl.sneak && eatT === 0) && !(it.plantOn && target && eatT === 0 && it.plantOn(target))) {
         if (pl.food >= 20) { if (eatT === 0 && useCd <= 0) { toast('Du bist satt – deine Hungerleiste ist voll'); useCd = 1.5; } }
         else { eatT += dt; if (Math.floor(eatT / .22) !== Math.floor((eatT - dt) / .22)) { sfx('eat', null, .7); const e = eye().addScaledVector(fwd(), .5); particles(e.x, e.y - .2, e.z, tileAvgIcon(s.id), 3, .1, 1.5); }
           if (eatT >= 1.6) { eatT = 0; pl.food = Math.min(20, pl.food + it.food); pl.sat = Math.min(pl.food, pl.sat + it.sat); consumeHeld(); sfx('burp', null, .6); updStats(); toast(it.bad ? 'Bäh, verrottet …' : 'Lecker! +' + it.food + ' Hunger'); } }
@@ -463,7 +471,46 @@ function updateCamera(dt) {
   LST.x = e.x; LST.y = e.y; LST.z = e.z; LST.yaw = pl.yaw;
   { const r = lightRaw(Math.floor(e.x), Math.floor(e.y), Math.floor(e.z)); const br = r < 0 ? 1 : Math.max(.12, LCURVE[r >> 4], LCURVE[r & 15] * 1.1); hand.traverse(o => { if (o.material && o.material.color) { const ud = o.material.userData; if (!ud.base) ud.base = o.material.color.clone(); o.material.color.copy(ud.base).multiplyScalar(Math.min(1, br)); } }); }
 }
+// ---------- Kamera-Ansichten wie in Minecraft (F5): Ego-Sicht → 3rd Person hinten → 3rd Person vorne ----------
+let CAMMODE = 0, selfAv = null, selfHeldId = -1; const CAM_NAMES = ['Ego-Sicht', '3rd Person (hinten)', '3rd Person (vorne)'];
+function cycleCamera() { CAMMODE = (CAMMODE + 1) % 3; toast('Kamera: ' + CAM_NAMES[CAMMODE]); try { localStorage.setItem('bw-cam', CAMMODE); } catch (e) { } }
+try { CAMMODE = +(localStorage.getItem('bw-cam') || 0) % 3; } catch (e) { }
+function camThird(dt) {
+  const third = CAMMODE > 0 && player.alive && player.gm !== 3;
+  hand.visible = !third; const cr = $('cross'); if (cr) cr.style.visibility = third ? 'hidden' : '';
+  if (!third) { if (selfAv) selfAv.g.visible = false; return; }
+  if (!selfAv) { selfAv = makeAvatar(typeof myName === 'function' ? myName() : 'Ich'); selfAv.g.children.forEach(c => { if (c.isSprite) c.visible = false; }); }
+  const a = selfAv, pl = player; a.g.visible = true; a.g.position.set(pl.p.x, pl.p.y, pl.p.z); a.g.rotation.y = pl.yaw + Math.PI; a.head.rotation.x = -pl.pitch * .8;
+  const sp = Math.hypot(pl.v.x, pl.v.z); a.ph += sp * dt * (pl.onGround ? 1.6 : .4); const sw = Math.sin(a.ph) * Math.min(.9, sp * .2) * (pl.sneak ? .5 : 1);
+  const hit = swingT > 0 ? Math.sin((1 - swingT / .25) * Math.PI) : 0;
+  a.legs[0].rotation.x = sw; a.legs[1].rotation.x = -sw; a.arms[0].rotation.x = -sw; a.arms[1].rotation.x = sw + hit * 1.6 + (bowT > 0 ? 1.4 : 0) + (eatT > 0 ? 1.2 + Math.sin(eatT * 25) * .15 : 0);
+  a.g.position.y -= pl.sneak ? .15 : 0;
+  // gehaltener Gegenstand in der Hand
+  const hs = held(), hid = hs ? hs.id : 0; if (hid !== selfHeldId) { selfHeldId = hid; if (a.item) { a.arms[1].remove(a.item); a.item = null; } if (hid) { try { const m = itemMesh(hid, .42); m.position.set(0, -.68, -.12); m.rotation.set(-Math.PI / 2, 0, 0); a.arms[1].add(m); a.item = m; } catch (e) { } } }
+  // Licht wie die Umgebung
+  { const r = lightRaw(Math.floor(pl.p.x), Math.floor(pl.p.y + 1), Math.floor(pl.p.z)); const br = r < 0 ? 1 : Math.max(.12, LCURVE[r >> 4] * UNI.uDay.value + .05, LCURVE[r & 15] * 1.1); a.g.traverse(o => { if (o.material && o.material.color && !o.isSprite) { const ud = o.material.userData; if (!ud.c0) ud.c0 = o.material.color.clone(); o.material.color.copy(ud.c0).multiplyScalar(Math.min(1, br)); } }); }
+  // Kamera hinter bzw. vor den Spieler setzen, ohne durch Wände zu gehen
+  const e = eye(), f = fwd(), dir = CAMMODE === 1 ? -1 : 1, want = 4; let dist = want;
+  for (let t = .3; t <= want; t += .1) { const x = e.x + f.x * t * dir, y = e.y + f.y * t * dir, z = e.z + f.z * t * dir; const b = BD[getB(Math.floor(x), Math.floor(y), Math.floor(z))]; if (b && b.opaque) { dist = Math.max(.3, t - .25); break; } }
+  camera.position.set(e.x + f.x * dist * dir, e.y + f.y * dist * dir, e.z + f.z * dist * dir);
+  if (CAMMODE === 2) { camera.rotation.y = pl.yaw + Math.PI; camera.rotation.x = -pl.pitch; camera.rotation.z = 0; }
+}
 const RAINC = new THREE.Color(), DAYC = new THREE.Color(0x8ec5ff), NIGHTC = new THREE.Color(0x070b1c), DUSK = new THREE.Color(0xf08a50), tmpC = new THREE.Color();
+// ---------- Die Leere: je tiefer man über dem Nichts ist, desto dunkler wird es ----------
+let voidT = 0, voidK = 0, voidWarned = false;
+const voidOv = document.createElement('div'); voidOv.id = 'voidOv'; voidOv.style.cssText = 'position:absolute;inset:0;pointer-events:none;opacity:0;background:radial-gradient(ellipse at center,rgba(6,2,14,.35) 0%,rgba(4,0,10,.9) 70%,#000 100%);z-index:2';
+document.getElementById('hud').appendChild(voidOv);
+function overVoid(x, y, z) { const bx = Math.floor(x), bz = Math.floor(z); for (let yy = Math.min(WH - 1, Math.floor(y)); yy >= 0; yy--) if (getB(bx, yy, bz)) return false; return true; }
+function voidFx(dt) {
+  const p = player.p; let target = 0;
+  if (player.alive && (p.y < 0 || (p.y < 20 && overVoid(p.x, p.y, p.z)))) target = clamp((24 - p.y) / 32, 0, 1); // von Höhe 24 bis -8 immer dunkler
+  voidK += (target - voidK) * Math.min(1, dt * 8);
+  voidOv.style.opacity = voidK.toFixed(3);
+  if (voidK > .01) { const k = voidK; UNI.fogFar.value *= 1 - .75 * k; UNI.fogNear.value *= 1 - .9 * k; scene.fog.near = UNI.fogNear.value; scene.fog.far = UNI.fogFar.value; const c = scene.background && scene.background.isColor ? scene.background : null; if (c) { c.multiplyScalar(1 - .85 * k); UNI.fogColor.value.copy(c); scene.fog.color.copy(c); }
+    if (Math.random() < dt * 25 * k) particles(p.x + (Math.random() - .5) * 8, p.y - 3 - Math.random() * 3, p.z + (Math.random() - .5) * 8, [.25, .12, .4], 1, .1, 3, -1); }
+  if (p.y < 6 && target > .3 && !voidWarned) { voidWarned = true; toast('⚠ Die Leere – tiefer als Höhe 0 gibt es keinen Boden!'); sfx('hurt', null, .3, .4); }
+  if (target === 0) voidWarned = false;
+}
 function updateSky() {
   const a = dayT * Math.PI * 2, sy = Math.sin(a), cx = Math.cos(a); const df = clamp(sy * 3 + .45, .1, 1);
   UNI.uDay.value = df * (1 - .35 * WEATHER.k); tmpC.copy(NIGHTC).lerp(DAYC, clamp(sy * 2.5 + .4, 0, 1)); const dusk = Math.max(0, 1 - Math.abs(sy) * 5) * .5; tmpC.lerp(DUSK, dusk * (1 - WEATHER.k)); tmpC.lerp(RAINC.copy(tmpC).multiplyScalar(.25).addScalar(.18 * df), WEATHER.k * .75);
@@ -483,7 +530,7 @@ function lockPointer() {
   try { const r = canvas.requestPointerLock && canvas.requestPointerLock(); if (r && r.catch) r.catch(() => { fallbackLook = true; }); } catch (e) { fallbackLook = true; }
   setTimeout(() => { if (!document.pointerLockElement && running && !gui) fallbackLook = true; }, 400);
 }
-document.addEventListener('pointerlockchange', () => { locked = document.pointerLockElement === canvas; if (locked) fallbackLook = false; else if (running && !gui && !chatOpen && player.alive && !fallbackLook) pause(); });
+document.addEventListener('pointerlockchange', () => { locked = document.pointerLockElement === canvas; if (locked) fallbackLook = false; else if (running && !gui && !chatOpen && !setOpen && player.alive && !fallbackLook) pause(); });
 canvas.addEventListener('mousedown', e => { initAudio(); if (!running || gui || chatOpen) return; if (e.button === 1 && player.gm === 1 && target) { e.preventDefault(); const id = target.id === 25 ? 24 : target.id; if (IT[id]) { const i = player.inv.findIndex((q, j) => j < 9 && q && q.id === id); if (i >= 0) selectSlot(i); else { player.inv[player.sel] = { id, n: IT[id].stack }; updHotbar(); heldUpdate(); } } return; } if (!locked && !fallbackLook) { lockPointer(); return; } if (e.button === 0) { lmb = true; if (targetMob) attack(); } if (e.button === 2) { rmb = true; useCd = 0; } });
 addEventListener('mouseup', e => { if (e.button === 0) lmb = false; if (e.button === 2) { rmb = false; rmbHeldUse = false; } });
 canvas.addEventListener('contextmenu', e => e.preventDefault());
@@ -491,29 +538,30 @@ addEventListener('wheel', e => { if (running && !gui) selectSlot(player.sel + (e
 let lastSpace = 0;
 addEventListener('keydown', e => {
   if (e.target && /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName)) { if (e.code === 'Escape' && gui) closeGui(); return; }
-  if (['Space', 'Tab', 'F3', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.code)) e.preventDefault();
+  if (['Space', 'Tab', 'F3', 'F5', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.code) || KB.is(e, 'spieler') || KB.is(e, 'debug') || KB.is(e, 'kamera')) e.preventDefault();
   if (!running) return;
   if (chatOpen) return;
-  if (e.code === 'KeyE') { if (gui) closeGui(); else if (player.alive && player.gm !== 3) openGui('inv'); return; }
+  if (KB.is(e, 'inventar')) { if (gui) closeGui(); else if (player.alive && player.gm !== 3) openGui('inv'); return; }
   if (e.code === 'Escape') { if (gui) closeGui(); else if (fallbackLook) pause(); return; }
   if (gui) return;
   if (!EV.emit('key', { code: e.code, key: e.key, shift: e.shiftKey, ctrl: e.ctrlKey })) return;
-  if (e.code === 'KeyT' || e.code === 'Enter') { e.preventDefault(); openChat(''); return; }
-  if (e.key === '/' || e.code === 'NumpadDivide') { e.preventDefault(); openChat('/'); return; }
-  if (e.code === 'Tab') { $('plist').textContent = 'Spieler online\n' + NET.names().join('\n'); $('plist').style.display = 'block'; }
-  if (e.code === 'Space' && !e.repeat && (player.gm === 1 || player.canFly)) { const now = performance.now(); if (now - lastSpace < 300) { player.flying = !player.flying; player.v.y = 0; } lastSpace = now; }
-  if (e.code === 'KeyW' && !e.repeat) { const now = performance.now(); if (now - lastW < 280 && player.food > 6) player.sprint = true; lastW = now; }
-  if (e.code === 'KeyR') player.sprint = !player.sprint;
-  if (/^Digit[1-9]$/.test(e.code)) selectSlot(+e.code[5] - 1);
-  if (e.code === 'KeyQ') dropHeld(e.ctrlKey);
-  if (e.code === 'F3') { const d = $('dbg'); d.style.display = d.style.display === 'block' ? 'none' : 'block'; }
+  if (KB.is(e, 'chat') || e.code === 'Enter') { e.preventDefault(); openChat(''); return; }
+  if (e.key === '/' || KB.is(e, 'befehl')) { e.preventDefault(); openChat('/'); return; }
+  if (KB.is(e, 'spieler')) { $('plist').textContent = 'Spieler online\n' + NET.names().join('\n'); $('plist').style.display = 'block'; }
+  if (KB.is(e, 'springen') && !e.repeat && (player.gm === 1 || player.canFly)) { const now = performance.now(); if (now - lastSpace < 300) { player.flying = !player.flying; player.v.y = 0; } lastSpace = now; }
+  if (KB.is(e, 'vor') && !e.repeat) { const now = performance.now(); if (now - lastW < 280 && player.food > 6) player.sprint = true; lastW = now; }
+  if (KB.is(e, 'sprinten')) player.sprint = !player.sprint;
+  for (let i = 1; i <= 9; i++) if (KB.is(e, 'slot' + i)) { selectSlot(i - 1); break; }
+  if (KB.is(e, 'wegwerfen')) dropHeld(e.ctrlKey);
+  if (KB.is(e, 'kamera')) { e.preventDefault(); cycleCamera(); }
+  if (KB.is(e, 'debug')) { const d = $('dbg'); d.style.display = d.style.display === 'block' ? 'none' : 'block'; }
   keys[e.code] = true;
 });
-addEventListener('keyup', e => { keys[e.code] = false; if (e.code === 'Tab') $('plist').style.display = 'none'; });
+addEventListener('keyup', e => { keys[e.code] = false; if (KB.is(e, 'spieler')) $('plist').style.display = 'none'; });
 addEventListener('blur', () => { for (const k in keys) keys[k] = false; lmb = rmb = false; });
 
 // ===================== Menü =====================
-function pause() { running = false; lmb = rmb = false; for (const k in keys) keys[k] = false; $('bPlay').textContent = 'Weiterspielen'; $('menu').style.display = 'flex'; saveGame(); }
+function pause() { running = false; lmb = rmb = false; for (const k in keys) keys[k] = false; $('bPlay').textContent = 'Weiterspielen'; try { updPlaytime(true); } catch (e) { } $('menu').style.display = 'flex'; saveGame(); }
 function play() { initAudio(); $('menu').style.display = 'none'; running = true; lockPointer(); }
 let started = false;
 $('bPlay').onclick = () => { if (!started) { started = true; } play(); };
@@ -523,7 +571,17 @@ $('bCreate').onclick = () => { if (loadGame() && !$('nwOk').checked) { $('nwWarn
 try { $('mpName').value = myName(); } catch (e) { }
 $('mpName').onchange = () => { const n = $('mpName').value.replace(/[^\wäöüÄÖÜß-]/g, '').slice(0, 16); if (n) try { localStorage.setItem('bw-name', n); } catch (e) { } };
 function mpStatus(t, bad) { $('mpStatus').textContent = t; $('mpStatus').style.color = bad ? '#ffb0a0' : '#d8f0c0'; }
-$('bHost').onclick = async () => { $('mpName').onchange(); initAudio(); if (NET.active) { mpStatus('Du bist schon online.'); return; } mpStatus('Server wird gestartet …'); try { const code = await NET.startHost($('mpCheats').checked); mpStatus('Dein Server-Code: ' + code + ' – gib ihn deinen Freunden.'); $('bLeave').hidden = false; } catch (e) { mpStatus(e.message, true); } };
+// ---------- Einladungslink: Wer ihn öffnet, landet direkt in der Welt des Hosts ----------
+function onClaude() { try { return /(^|\.)(claude\.ai|claudeusercontent\.com|anthropic\.com)$/i.test(location.hostname) || location.origin === 'null' || !!(window.claude && window.claude.use); } catch (e) { return true; } }
+function inviteLink(code) { try { if (!/^https?:$/.test(location.protocol) || onClaude() || !(NET.tr instanceof PeerTransport)) return null; const u = new URL(location.href); u.hash = ''; u.search = ''; u.searchParams.set('join', code); return u.toString(); } catch (e) { return null; } }
+function showInvite(code) { const link = inviteLink(code); const st = $('mpStatus'); st.classList.remove('err');
+  st.innerHTML = link ? 'Server läuft! Schick deinen Freunden diesen Einladungslink:<br><input class="tin dark" id="mpLink" readonly style="width:100%;margin:6px 0" value="' + link + '"><button class="btn" id="bCopyLink">Link kopieren</button> ' + (navigator.share ? '<button class="btn" id="bShareLink">Teilen …</button>' : '') + '<br><small>Code zum Eintippen: ' + code + '</small>'
+    : 'Server läuft! Code: <b>' + code + '</b> – gib ihn deinen Freunden. (Einladungslinks gibt es nur in der Version auf deiner eigenen Seite, z. B. GitHub Pages.)';
+  const cp = $('bCopyLink'); if (cp) cp.onclick = () => { const i = $('mpLink'); i.select(); (navigator.clipboard ? navigator.clipboard.writeText(link) : Promise.reject()).then(() => cp.textContent = 'Kopiert ✓').catch(() => { document.execCommand('copy'); cp.textContent = 'Kopiert ✓'; }); };
+  const sh = $('bShareLink'); if (sh) sh.onclick = () => navigator.share({ title: 'Blockwelt', text: 'Spiel mit mir Blockwelt!', url: link }).catch(() => { });
+  if (link) sysMsg('Einladungslink: ' + link + ' (auch mit /einladen)'); }
+cmd(['einladen', 'invite', 'link'], { cheat: false, desc: 'Einladungslink zu deinem Server', run(a, ctx) { if (!NET.host) { ctx.out(NET.client ? 'Nur der Host kann einladen.' : 'Starte zuerst im Menü unter Multiplayer einen Server.', '#ffb070'); return; } const l = inviteLink(NET.code); ctx.out(l ? 'Einladungslink: ' + l : 'Code: ' + NET.code); if (l && navigator.clipboard) navigator.clipboard.writeText(l).then(() => ctx.out('In die Zwischenablage kopiert.')).catch(() => { }); } });
+$('bHost').onclick = async () => { $('mpName').onchange(); initAudio(); if (NET.active) { mpStatus('Du bist schon online.'); return; } mpStatus('Server wird gestartet …'); try { const code = await NET.startHost($('mpCheats').checked); showInvite(code); $('bLeave').hidden = false; } catch (e) { mpStatus(e.message, true); } };
 $('bJoin').onclick = async () => { $('mpName').onchange(); initAudio(); if (NET.active) NET.leave(); saveGame(); mpStatus('Verbinde …'); try { await NET.join($('mpCode').value, myName()); mpStatus('Verbunden!'); $('bLeave').hidden = false; started = true; play(); } catch (e) { NET.leave(); mpStatus(e.message, true); } };
 $('bLeave').onclick = () => { const wasClient = NET.client; NET.leave(); $('bLeave').hidden = true; mpStatus('Offline.'); if (wasClient) startWorld(loadGame()); };
 $('bResp').onclick = () => { initAudio(); respawn(); };
@@ -544,12 +602,19 @@ function frame() {
     for (let i = mobs.length - 1; i >= 0; i--) if (mobs[i]) mobs[i].update(dt);
     for (let i = arrows.length - 1; i >= 0; i--) arrows[i] && arrows[i].update(dt);
     for (let i = drops.length - 1; i >= 0; i--) drops[i] && drops[i].update(dt);
-    updParticles(dt); furnaceTick(dt); modelTick(dt); spawnLoop(dt); extTick(dt);
+    updParticles(dt); furnaceTick(dt); modelTick(dt); fluidTick(dt); lavaTick(dt); dimTick(dt); spawnLoop(dt); extTick(dt);
     toastT -= dt; if (toastT < 0) $('toast').style.opacity = 0; nameT -= dt; if (nameT < 0) $('iname').style.opacity = 0;
     saveT -= dt; if (saveT < 0) { saveT = 30; saveGame(); }
-    if ($('dbg').style.display === 'block') { const p = player.p; $('dbg').textContent = `Blockwelt  ${fps} FPS  ·  ${GMN[player.gm]}${WTYPE === 'sky' ? ' · Skyblock' : ''}\nXYZ: ${p.x.toFixed(1)} / ${p.y.toFixed(1)} / ${p.z.toFixed(1)}\nChunk: ${Math.floor(p.x / 16)}, ${Math.floor(p.z / 16)}\nZeit: ${(dayT * 24 + 6) % 24 | 0} Uhr · ${WEATHER.rain ? 'Regen' : 'klar'}  Mobs: ${mobs.length}\nLicht: ${lightAt(Math.floor(player.p.x), Math.floor(player.p.y), Math.floor(player.p.z))} (Block ${blockLight(Math.floor(player.p.x), Math.floor(player.p.y), Math.floor(player.p.z))}, Himmel ${skyLight(Math.floor(player.p.x), Math.floor(player.p.y), Math.floor(player.p.z))}) · Monster ab ≤ ${RULES.spawnLightLevel}\nHunger: ${player.food}  Sättigung: ${player.sat.toFixed(1)}`; }
+    if ($('dbg').style.display === 'block') { const p = player.p; $('dbg').textContent = `Blockwelt  ${fps} FPS  ·  ${GMN[player.gm]}${WTYPE === 'sky' ? ' · Skyblock' : ''}\n${typeof dimName === 'function' ? dimName(p.x) + '\n' : ''}XYZ: ${(typeof relX === 'function' ? relX(p.x) : p.x).toFixed(1)} / ${p.y.toFixed(1)} / ${p.z.toFixed(1)}\nChunk: ${Math.floor(p.x / 16)}, ${Math.floor(p.z / 16)}\nZeit: ${(dayT * 24 + 6) % 24 | 0} Uhr · ${WEATHER.rain ? 'Regen' : 'klar'}  Mobs: ${mobs.length}\nLicht: ${lightAt(Math.floor(player.p.x), Math.floor(player.p.y), Math.floor(player.p.z))} (Block ${blockLight(Math.floor(player.p.x), Math.floor(player.p.y), Math.floor(player.p.z))}, Himmel ${skyLight(Math.floor(player.p.x), Math.floor(player.p.y), Math.floor(player.p.z))}) · Monster ab ≤ ${RULES.spawnLightLevel}\nHunger: ${player.food}  Sättigung: ${player.sat.toFixed(1)}`; }
   }
-  NET.tick(dt); updateChunks(); updateCamera(dt); updateSky(); renderer.render(scene, camera);
+  NET.tick(dt); updateChunks(); updateCamera(dt); camThird(dt); updateSky(); voidFx(dt); renderer.render(scene, camera);
 }
 addEventListener('beforeunload', saveGame); document.addEventListener('visibilitychange', () => { if (document.hidden) saveGame(); });
-function BW_BOOT() { const s = loadGame(); startWorld(s); if (s) $('bPlay').textContent = 'Weiterspielen'; $('loading').style.display = 'none'; frame(); }
+function BW_BOOT() { const s = loadGame(); startWorld(s); if (s) $('bPlay').textContent = 'Weiterspielen'; $('loading').style.display = 'none'; frame(); joinFromLink(); }
+// Einladungslink geöffnet (…?join=CODE): direkt beitreten
+window.onClaude = onClaude;
+function joinFromLink() { let code = null; try { code = new URLSearchParams(location.search).get('join'); } catch (e) { } if (!code || !/^[A-Za-z0-9]{6}$/.test(code)) return;
+  try { history.replaceState(null, '', location.pathname); } catch (e) { }
+  $('mpCode').value = code.toUpperCase(); const name = (() => { try { return localStorage.getItem('bw-name'); } catch (e) { return null; } })();
+  const go = async () => { if (NET.active) NET.leave(); saveGame(); mpStatus('Verbinde mit der Welt deines Freundes …'); try { await NET.join(code, myName()); mpStatus('Verbunden!'); $('bLeave').hidden = false; started = true; play(); } catch (e) { NET.leave(); mpStatus(e.message + ' – prüfe, ob der Host noch online ist.', true); } };
+  if (name) go(); else { mpStatus('Du wurdest eingeladen! Gib deinen Namen ein und tippe auf „Beitreten“.'); try { $('mpName').focus(); } catch (e) { } } }
