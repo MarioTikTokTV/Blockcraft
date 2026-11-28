@@ -1,0 +1,197 @@
+// Dungeons – Baukasten aus Raumteilen (aus dem Welt-Seed), Fallen, Rätsel, Spawner, Mini-Boss mit Schlüssel, Schatzraum,
+// Schutz bis zum Sieg, Zurücksetzen nach 3 Tagen, Dungeonkarte, neue Gegner und Elite-Varianten.
+// Moosgruft (Oberwelt, unter Wäldern) und Versunkener Turm (ragt aus Seen/Meer). Weitere Dungeons melden sich mit Blockwelt.dungeon.register(def) an.
+Blockwelt.mod({ id: 'dungeons', name: 'Dungeons', version: '1.0', author: 'Blockwelt', description: 'Moosgruft, Versunkener Turm, Fallen, Rätsel, Mini-Bosse, Elite-Gegner' }, api => {
+  const T3 = api.THREE, PP = 1 / 16, A = 255, h = (x, y, s) => api.hash(x, y, s), tex = (k, f) => api.texture(k, f);
+  // ---------- Blöcke ----------
+  const B = { GEZ: 1351, SPAWN: 1352, BRUCH: 1353, FLAMME: 1354, GIFT: 1355, RROT: 1356, RGRUEN: 1357, TUER: 1358, GITTER: 1359, BLASE: 1360, RBLAU: 1361, STACHEL: 1362, PLATTE: 1363, PFEIL: 1364 };
+  const stone = (x, y, s, c) => { const v = .82 + h(x, y, s) * .25; return [c[0] * v, c[1] * v, c[2] * v, A]; };
+  const gezT = tex('gezeitenstein', (x, y) => (x % 16 === 0 || y % 8 === 0) ? [40, 90, 90, A] : stone(x >> 1, y >> 1, 1501, [70, 150, 145]));
+  const spT = tex('spawner', (x, y) => (x % 6 === 0 || y % 6 === 0) ? [30, 30, 40, A] : [0, 0, 0, 0]);
+  const brT = tex('bruechiger_boden', (x, y) => { const cr = Math.abs((x * 3 + y * 5) % 17 - 8) < 1 || Math.abs((x * 7 - y * 2 + 64) % 23 - 11) < 1; return cr ? [45, 45, 45, A] : stone(x, y, 1502, [120, 120, 118]); });
+  const flT = tex('flammenwerfer', (x, y) => { const r = Math.hypot(x - 15.5, y - 15.5); return r < 5 ? [255, 140 + r * 15, 30, A] : stone(x, y, 1503, [90, 80, 75]); });
+  const giT = tex('giftschlot', (x, y) => { const r = Math.hypot(x - 15.5, y - 15.5); return r < 6 ? [90, 200, 60, A] : stone(x, y, 1504, [80, 95, 70]); });
+  const rune = c => (x, y) => { const g = [[9, 8], [16, 6], [23, 8], [16, 16], [10, 24], [22, 24]]; for (const [a, b] of g) if (Math.hypot(x - a, y - b) < 2.2) return [c[0], c[1], c[2], A]; if (Math.abs(x - 16) < 1 && y > 6 && y < 24) return [c[0], c[1], c[2], A]; return stone(x, y, 1505, [70, 70, 75]); };
+  const doorT = tex('dungeontuer', (x, y) => { if (Math.hypot(x - 15.5, y - 17) < 3) return [230, 200, 80, A]; return (x % 8 < 2 || y % 10 < 2) ? [60, 55, 50, A] : [105, 95, 80, A]; });
+  const gitT = tex('gitter', (x, y) => (x % 8 < 2 || y % 8 < 2) ? [80, 80, 90, A] : [0, 0, 0, 0]);
+  const blT = tex('luftblasenkristall', (x, y) => { const r = Math.hypot(x - 15.5, y - 15.5); return r < 12 && h(x >> 1, y >> 1, 1506) > .2 ? [170, 235, 255, 230] : [0, 0, 0, 0]; });
+  const stT = tex('stacheln', (x, y) => { const k = x % 8; return y > 30 - (k < 4 ? k : 7 - k) * 7 ? [180, 180, 190, A] : [0, 0, 0, 0]; });
+  const plT = tex('fallenplatte', (x, y) => stone(x, y, 1507, [115, 110, 100])), pwT = tex('pfeilwerfer', (x, y) => { const r = Math.hypot(x - 15.5, y - 15.5); return r < 4 ? [25, 25, 25, A] : stone(x, y, 1508, [110, 110, 110]); });
+  const cr = t => isoIcon(t, 0, 0, true);
+  api.addBlock(B.GEZ, 'gezeitenstein', 'Gezeitenstein', { tex: gezT, hard: 2, tool: 'pick', tier: 1, price: [0, 2] });
+  api.addBlock(B.SPAWN, 'spawner', 'Monster-Spawner', { tex: spT, hard: 5, tool: 'pick', tier: 2, opaque: false, drop: () => 0 });
+  api.addBlock(B.BRUCH, 'bruechiger_boden', 'Brüchiger Boden', { tex: brT, hard: 1, tool: 'pick', drop: () => 0 });
+  api.addBlock(B.FLAMME, 'flammenwerfer', 'Flammenwerfer', { tex: flT, hard: 3, tool: 'pick', drop: () => 0 });
+  api.addBlock(B.GIFT, 'giftschlot', 'Giftschlot', { tex: giT, hard: 3, tool: 'pick', drop: () => 0 });
+  api.addBlock(B.RROT, 'rune_rot', 'Rote Rune', { tex: tex('rune_rot', rune([230, 60, 50])), hard: -1, use: 'mod', drop: () => 0 });
+  api.addBlock(B.RGRUEN, 'rune_gruen', 'Grüne Rune', { tex: tex('rune_gruen', rune([80, 220, 90])), hard: -1, use: 'mod', drop: () => 0 });
+  api.addBlock(B.RBLAU, 'rune_blau', 'Blaue Rune', { tex: tex('rune_blau', rune([70, 130, 240])), hard: -1, use: 'mod', drop: () => 0 });
+  api.addBlock(B.TUER, 'dungeontuer', 'Dungeontür', { tex: doorT, hard: -1, use: 'mod', drop: () => 0 });
+  api.addBlock(B.GITTER, 'dungeongitter', 'Dungeongitter', { tex: gitT, hard: -1, opaque: false, drop: () => 0 });
+  api.addBlock(B.BLASE, 'luftblasenkristall', 'Luftblasen-Kristall', { tex: blT, hard: .5, opaque: false, solid: false, shape: 'cross', snd: 'glass', light: [.7, 7] }, cr(blT));
+  api.addBlock(B.STACHEL, 'stacheln', 'Stacheln', { tex: stT, hard: 2, tool: 'pick', opaque: false, solid: false, shape: 'cross', drop: () => 0 }, cr(stT));
+  api.addBlock(B.PLATTE, 'fallenplatte', 'Fallenplatte', { tex: plT, hard: 1, opaque: false, solid: false, shape: 'boxes', boxFn: () => [[1 / 16, 0, 1 / 16, 15 / 16, 1 / 16, 15 / 16]], drop: () => 0 });
+  api.addBlock(B.PFEIL, 'pfeilwerfer', 'Pfeilwerfer', { tex: pwT, hard: 3, tool: 'pick', drop: () => 0 });
+  // ---------- Gegenstände ----------
+  const KARTE = api.itemDef({ id: 440, key: 'dungeonkarte', name: 'Dungeonkarte', price: [80, 10], icon: (g, d) => { d.poly(g, [[4, 6], [28, 4], [28, 26], [4, 28]], [225, 210, 165], true, 440); g.strokeStyle = '#a33'; g.lineWidth = 2; g.beginPath(); g.moveTo(10, 22); g.lineTo(18, 14); g.lineTo(22, 18); g.stroke(); g.fillStyle = '#c22'; g.fillRect(21, 10, 4, 4); } });
+  const KEY = api.itemDef({ id: 441, key: 'dungeonschluessel', name: 'Dungeonschlüssel', stack: 16, icon: (g, d) => { d.blob(g, 10, 16, 6, 6, [230, 190, 60], 441); d.oline(g, 14, 16, 28, 16, 3, [230, 190, 60]); g.fillStyle = '#e6be3c'; g.fillRect(24, 16, 3, 6); } });
+  const HELM = api.itemDef({ id: 442, key: 'taucherhelm', name: 'Taucherhelm', stack: 1, extra: { armor: { slot: 0, pts: 2 }, dur: 220 }, icon: (g, d) => { d.blob(g, 16, 16, 11, 11, [190, 150, 70], 442, [.25, [230, 200, 110]]); d.blob(g, 16, 16, 6, 6, [150, 220, 240], 443); } });
+  if (Blockwelt.armor && Blockwelt.armor.ARM) Blockwelt.armor.ARM[HELM] = { slot: 0, pts: 2 };
+  api.itemDef({ id: 443, key: 'perle', name: 'Perle', price: [0, 15], icon: (g, d) => d.blob(g, 16, 16, 8, 8, [240, 240, 250], 444, [.3, [255, 255, 255]]) });
+  api.itemDef({ id: 444, key: 'ranke', name: 'Ranke', price: [0, 2], icon: (g, d) => { d.oline(g, 6, 28, 26, 4, 3, [70, 140, 50]); d.blob(g, 12, 18, 4, 3, [90, 170, 60], 445); } });
+  api.itemDef({ id: 445, key: 'sporen', name: 'Sporen', price: [0, 3], icon: (g, d) => { for (let i = 0; i < 7; i++) d.blob(g, 8 + (i * 7) % 18, 8 + (i * 11) % 18, 3, 3, [170, 150, 90], 446 + i); } });
+  api.itemDef({ id: 446, key: 'schuppe', name: 'Schuppe', price: [0, 4], icon: (g, d) => d.poly(g, [[16, 4], [27, 16], [16, 28], [5, 16]], [70, 170, 160], true, 447) });
+  api.recipe(['PRP', 'RKR', 'PRP'], { P: 'papier', R: 'ranke', K: 'eisenbarren' }, 'dungeonkarte', 1);
+  // ---------- Kreaturen ----------
+  const sk = (k, c, fn) => skin(k, c, fn), M = t => new T3.MeshLambertMaterial({ map: t });
+  function humanoid(key, body, face, scale = 1, extra) { return () => { const g = new T3.Group(); const s = sk(key, body), f = sk(key + 'f', body, face); const P = PP * scale;
+      const legs = [-2, 2].map(x => part(g, 4 * P, 12 * P, 4 * P, M(s), x * P, 12 * P, 0, 't')); part(g, 8 * P, 12 * P, 4 * P, M(s), 0, 18 * P, 0); const arms = [-6, 6].map(x => part(g, 4 * P, 12 * P, 4 * P, M(s), x * P, 24 * P, 0, 't'));
+      const head = part(g, 8 * P, 8 * P, 8 * P, mats(s, f), 0, 28 * P, 0); if (extra) extra(g, P); return { g, legs, arms, head }; }; }
+  const DROPS = (k, a, b, p) => [ITKEY[k] || 0, a, b, p].filter((v, i) => i || v);
+  MOBT.rankenlaeufer = { title: 'Rankenläufer', hw: .45, h: .8, hp: 18, speed: 3, hostile: true, noBurn: true, dmg: 3, reach: 1.6, snd: 'spider', xp: 6, drops: [[444, 1, 3], [ITKEY.weizensamen || 320, 0, 2]],
+    build: () => { const g = new T3.Group(); const s = sk('rk', [60, 120, 45], c => { for (let i = 0; i < 6; i++) R(c, i * 5, 0, 2, 32, '#3a6a28'); }); const body = part(g, 12 * PP, 6 * PP, 14 * PP, M(s), 0, 6 * PP, 0); const head = part(g, 8 * PP, 6 * PP, 6 * PP, mats(s, sk('rkf', [60, 120, 45], c => { R(c, 6, 12, 5, 4, '#ff4'); R(c, 21, 12, 5, 4, '#ff4'); })), 0, 7 * PP, 9 * PP);
+      const legs = []; for (let i = 0; i < 6; i++) { const l = part(g, 2 * PP, 2 * PP, 12 * PP, M(s), (i % 2 ? 1 : -1) * 6 * PP, 6 * PP, (Math.floor(i / 2) - 1) * 4 * PP); l.rotation.y = (i % 2 ? 1 : -1) * 1.2; legs.push(l); } return { g, head, legs, body }; },
+    anim(m) { const t = performance.now() / 120; m.m.legs.forEach((l, i) => l.rotation.x = Math.sin(t + i) * .4 * (m.walking ? 1 : .2)); } };
+  MOBT.sporenbov = { title: 'Sporenbov', hw: .4, h: .9, hp: 8, speed: 2.2, hostile: true, noBurn: true, dmg: 0, reach: 0, snd: 'slime', xp: 4, drops: [[445, 1, 3]],
+    build: () => { const g = new T3.Group(); const cap = sk('sb', [190, 140, 90], c => { for (let i = 0; i < 8; i++) R(c, (i * 13) % 28, (i * 7) % 28, 4, 4, '#f0e8d0'); }); const st = sk('sbs', [225, 215, 190], c => { R(c, 8, 12, 5, 5, '#222'); R(c, 19, 12, 5, 5, '#222'); });
+      const body = part(g, 8 * PP, 8 * PP, 8 * PP, mats(st, st), 0, 4 * PP, 0); const head = part(g, 16 * PP, 6 * PP, 16 * PP, M(cap), 0, 11 * PP, 0); return { g, head, body }; } };
+  MOBT.gezeitenwacht = { title: 'Gezeitenwacht', hw: .35, h: 1.9, hp: 22, speed: 2.6, hostile: true, noBurn: true, dmg: 4, reach: 1.8, snd: 'zombie', xp: 8, swim: true, drops: [[446, 1, 3], [443, 0, 1, .15]],
+    build: humanoid('gw', [60, 140, 130], c => { R(c, 5, 11, 7, 5, '#ff8'); R(c, 20, 11, 7, 5, '#ff8'); R(c, 8, 22, 16, 3, '#244'); }) };
+  MOBT.wurzelfuerst = { title: 'Wurzelfürst', hw: .7, h: 2.8, hp: 90, speed: 1.9, hostile: true, noBurn: true, dmg: 8, reach: 2.4, armor: .25, noKnock: true, snd: 'zombie', xp: 60, miniboss: true, drops: [[KEY, 1, 1], [444, 3, 6]],
+    build: humanoid('wf', [95, 70, 40], c => { R(c, 0, 0, 32, 8, '#4a8a2a'); R(c, 6, 12, 6, 5, '#9f6'); R(c, 20, 12, 6, 5, '#9f6'); }, 1.45) };
+  MOBT.gezeitenhueter = { title: 'Gezeitenhüter', hw: .6, h: 2.6, hp: 80, speed: 2.3, hostile: true, noBurn: true, dmg: 7, reach: 2.2, armor: .2, noKnock: true, snd: 'zombie', xp: 60, miniboss: true, swim: true, drops: [[KEY, 1, 1], [443, 1, 3]],
+    build: humanoid('gh', [40, 110, 120], c => { R(c, 0, 0, 32, 6, '#e8d070'); R(c, 6, 12, 6, 5, '#fff'); R(c, 20, 12, 6, 5, '#fff'); }, 1.35) };
+  // besondere Fähigkeiten
+  let abT = 0; api.on('tick', dt => { abT -= dt; const tick = abT <= 0; if (tick) abT = .25; const p = player; if (!p.alive) return;
+    for (const m of mobs) { if (m.dead) continue; const d = m.p.distanceTo(p.p);
+      if (m.type === 'rankenlaeufer' && d < 1.8) { p.v.x *= .6; p.v.z *= .6; if (tick && !m.held) { m.held = true; toast('Ranken halten dich fest!'); } } else if (m.type === 'rankenlaeufer') m.held = false;
+      if (m.type === 'sporenbov' && d < 2.2 && !m.popped && !NET.client) { m.popped = true; poison(m.p.x, m.p.y + .5, m.p.z, 3, 3); m.hp = 0; m.remove(); }
+      if ((m.type === 'gezeitenwacht' || m.type === 'gezeitenhueter') && inWater(m.p.x, m.p.y + .5, m.p.z)) { m.C.speed = m.type === 'gezeitenwacht' ? 4.4 : 3.6; } else if (m.type === 'gezeitenwacht') m.C.speed = 2.6; } });
+  // Giftwolken
+  const CLOUDS = []; function poison(x, y, z, r, secs) { CLOUDS.push({ x, y, z, r, t: secs }); sfx('splash', { x, y, z }, .6, 1.8); }
+  let pT = 0; api.on('tick', dt => { pT -= dt; for (const c of CLOUDS) { c.t -= dt; if (Math.random() < dt * 20) particles(c.x + (Math.random() - .5) * c.r * 2, c.y + Math.random(), c.z + (Math.random() - .5) * c.r * 2, [.4, .8, .3], 1, .3, .4, -1); } for (let i = CLOUDS.length - 1; i >= 0; i--) if (CLOUDS[i].t <= 0) CLOUDS.splice(i, 1);
+    if (pT > 0) return; pT = 1; for (const c of CLOUDS) if (Math.hypot(player.p.x - c.x, player.p.z - c.z) < c.r && Math.abs(player.p.y - c.y) < 2.5 && (player.gm === 0 || player.gm === 2)) { player.hurtT = 0; player.damage(1, null, false, 'poison'); } });
+  // ---------- Elite-Varianten (5 % aller Feinde) ----------
+  const ELITE = [['schnell', 'Flinke'], ['gepanzert', 'Gepanzerte'], ['explosiv', 'Explosive'], ['unsichtbar', 'Schemenhafte'], ['beschwoerer', 'Rufende']];
+  api.on('tick', () => { for (const m of mobs) { if (m._ec) continue; m._ec = true; if (!m.C.hostile || m.C.boss || m.C.miniboss || Math.random() > .05 || NET.client) continue; const e = ELITE[Math.floor(Math.random() * ELITE.length)]; m.elite = e[0]; m.C = Object.assign({}, m.C, { xp: (m.C.xp || 5) * 3 });
+      if (e[0] === 'schnell') m.C.speed *= 1.6; if (e[0] === 'gepanzert') { m.C.armor = Math.max(m.C.armor || 0, .5); m.hp *= 2; } m.hp *= 1.5; m.maxHp = m.hp;
+      try { const tg = nameTag('★ ' + e[1] + ' ' + (m.C.title || ({ zombie: 'Zombie', skeleton: 'Skelett', spider: 'Spinne' })[m.type] || m.type)); tg.position.y = m.h + .5; tg.scale.set(1.6, .3, 1); m.g.add(tg); } catch (er) { }
+      for (const mt of m.mats || []) if (mt.emissive) { mt.emissive.setRGB(.35, .25, 0); mt.userData.e0 = mt.emissive.clone(); } } });
+  let eT = 0; api.on('tick', dt => { eT += dt; for (const m of mobs) { if (m.elite === 'unsichtbar') m.g.visible = (eT % 5) > 1.5; if (m.elite === 'beschwoerer' && !m.called && m.hp < (m.maxHp || 20) / 2 && !NET.client) { m.called = true; for (let i = 0; i < 2; i++) { const n = new Mob(m.type, m.p.x + (i ? 1 : -1), m.p.y, m.p.z); n._ec = true; mobs.push(n); } toast('Der Rufende holt Verstärkung!'); } } });
+  api.on('mobKill', e => { const m = e.mob; if (!m) return; if (m.elite) { if (m.elite === 'explosiv') { particles(m.p.x, m.p.y + .5, m.p.z, [1, .5, .1], 20, 1, 3); sfx('thunk', m.p, 1, .5); if (m.p.distanceTo(player.p) < 3.5) { player.hurtT = 0; player.damage(6, null, false, 'explosion'); } } spawnDrop(ITKEY.smaragd || 103, 1 + Math.floor(Math.random() * 2), m.p.x, m.p.y + .5, m.p.z); if (Blockwelt.quests) Blockwelt.quests.flag('elite'); }
+    if (Blockwelt.quests && MOBT[e.type] && MOBT[e.type].miniboss) Blockwelt.quests.flag('miniboss'); });
+  // ---------- Baukasten ----------
+  const DEFS = []; const reg = def => { DEFS.push(def); return def; };
+  const cache = new Map(); function inst(def, gx, gz) { const k = def.id + ':' + gx + ',' + gz; if (cache.has(k)) return cache.get(k); const r = def.locate(gx, gz); if (r) { r.def = def; r.key = k; def.draw(r, () => { }); } cache.set(k, r); if (cache.size > 400) cache.delete(cache.keys().next().value); return r; }
+  function near(x, z, rad = 1) { const L = []; for (const def of DEFS) { const gx = Math.floor(x / def.cell), gz = Math.floor(z / def.cell); for (let a = -rad; a <= rad; a++) for (let b = -rad; b <= rad; b++) { const d = inst(def, gx + a, gz + b); if (d) L.push(d); } } return L; }
+  const inBox = (d, x, y, z) => x >= d.box[0] && x <= d.box[3] && y >= d.box[1] && y <= d.box[4] && z >= d.box[2] && z <= d.box[5];
+  const DG = () => (ECO.dg = ECO.dg || {});
+  api.on('chunkGenerated', e => { const { c, X, Z, I } = e, d = c.d;
+    for (const dn of near(X + 8, Z + 8)) { if (dn.box[3] < X || dn.box[0] > X + 15 || dn.box[5] < Z || dn.box[2] > Z + 15) continue; const lights = [];
+      dn.def.draw(dn, (x, y, z, id) => { const lx = x - X, lz = z - Z; if (lx < 0 || lz < 0 || lx > 15 || lz > 15 || y < 1 || y >= WH) return; d[I(lx, y, lz)] = id; if (id && BD[id] && BD[id].light) lights.push([x, y, z, id]); });
+      for (const [x, y, z, id] of lights) TORCHES.set(pk(x, y, z), lightOf(id));
+      setTimeout(() => { for (const [x, y, z] of dn.chests) if ((x >> 4) === c.cx && (z >> 4) === c.cz) fill(dn, x, y, z, false); for (const [x, y, z, t] of dn.spawners) if ((x >> 4) === c.cx && (z >> 4) === c.cz) SPW.set(pk(x, y, z), { t, cd: 3 }); }, 0); } });
+  function fill(dn, x, y, z, force) { if (NET.client || !Blockwelt.truhen || getB(x, y, z) !== 64) return; const st = DG()[dn.key] = DG()[dn.key] || {}; st.filled = st.filled || []; const k = pk(x, y, z); if (st.filled.includes(k) && !force) return; if (!st.filled.includes(k)) st.filled.push(k);
+    const sl = Blockwelt.truhen.slots(x, y, z); if (force && sl) sl.fill(null); const tr = dn.treasure && dn.treasure.some(t => t[0] === x && t[1] === y && t[2] === z); for (const [key, a, b, p] of (tr ? dn.def.treasureLoot : dn.def.loot)) { if (Math.random() > p) continue; let id = 0; try { id = api.item(key); } catch (er) { } if (id) Blockwelt.truhen.add(x, y, z, id, a + Math.floor(Math.random() * (b - a + 1))); } }
+  // Spawner
+  const SPW = new Map(); api.on('blockSet', e => { if (e.old === B.SPAWN) SPW.delete(pk(e.x, e.y, e.z)); });
+  let sT = 0; api.on('tick', dt => { sT -= dt; if (sT > 0 || NET.client) return; sT = 1; for (const [k, s] of SPW) { const [x, y, z] = k.split(',').map(Number); if (getB(x, y, z) !== B.SPAWN) { SPW.delete(k); continue; } const d = Math.hypot(player.p.x - x, player.p.y - y, player.p.z - z); if (d > 16 || !player.alive || player.gm === 3) continue; if (Math.random() < .3) particles(x + .5, y + .5, z + .5, [.9, .3, .1], 3, .4, .5);
+      s.cd -= 1; if (s.cd > 0) continue; s.cd = 6; if (mobs.filter(m => m.type === s.t && m.p.distanceTo(new T3.Vector3(x, y, z)) < 9).length >= 3) continue; for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { if (!getB(x + dx, y, z + dz) && !getB(x + dx, y + 1, z + dz)) { mobs.push(new Mob(s.t, x + dx + .5, y, z + dz + .5)); break; } } } });
+  // Fallen
+  let fT = 0; const BR = new Map(); api.on('tick', dt => { const p = player; if (!p.alive) return; const fx = Math.floor(p.p.x), fy = Math.floor(p.p.y - .05), fz = Math.floor(p.p.z), under = getB(fx, fy, fz), at = getB(fx, Math.floor(p.p.y + .05), fz);
+    if (under === B.BRUCH && p.gm !== 1 && p.gm !== 3) { const k = pk(fx, fy, fz); const t = (BR.get(k) || 0) + dt; BR.set(k, t); if (t > .45) { BR.delete(k); setB(fx, fy, fz, 0); particles(fx + .5, fy + .9, fz + .5, [.5, .5, .5], 10, .5, 1); sfx('break', { x: fx, y: fy, z: fz }, 1, 1, 'stone'); } }
+    if (at === B.STACHEL && (p.gm === 0 || p.gm === 2)) { p.spikeT = (p.spikeT || 0) - dt; if (p.spikeT <= 0) { p.spikeT = .5; p.hurtT = 0; p.damage(2, null, false, 'spikes'); } }
+    if (at === B.PLATTE && !p.onPlate) { p.onPlate = true; sfx('thunk', p.p, 1, 1.3); for (let dx = -6; dx <= 6; dx++) for (let dz = -6; dz <= 6; dz++) for (let dy = 0; dy <= 2; dy++) { const x = fx + dx, y = Math.floor(p.p.y) + dy, z = fz + dz; if (getB(x, y, z) !== B.PFEIL) continue; const from = new T3.Vector3(x + .5, y + .5, z + .5), to = new T3.Vector3(p.p.x, p.p.y + 1.2, p.p.z); const dir = to.clone().sub(from).normalize(); arrows.push(new Arrow(from.clone().addScaledVector(dir, .8), dir.multiplyScalar(22), { p: from, trap: true })); } } else if (at !== B.PLATTE) p.onPlate = false;
+    fT += dt; if (fT < .5) return; fT = 0; const now = performance.now() / 1000;
+    for (let dx = -10; dx <= 10; dx++) for (let dz = -10; dz <= 10; dz++) for (let dy = -4; dy <= 4; dy++) { const x = fx + dx, y = Math.floor(p.p.y) + dy, z = fz + dz, b = getB(x, y, z); if (b !== B.FLAMME && b !== B.GIFT && b !== B.BLASE) continue;
+      if (b === B.FLAMME && Math.floor(now / 1.5) % 2 === 0) { for (let k = 1; k <= 3; k++) particles(x + .5, y + k, z + .5, [1, .5 - k * .1, .1], 2, .25, 1.2, -1); if (Math.abs(p.p.x - x - .5) < .9 && Math.abs(p.p.z - z - .5) < .9 && p.p.y > y && p.p.y < y + 3.5 && (p.gm === 0 || p.gm === 2)) { p.hurtT = 0; p.damage(3, null, false, 'fire'); } }
+      if (b === B.GIFT) { particles(x + .5, y + 1.2, z + .5, [.4, .8, .3], 3, .8, .6, -1); if (Math.hypot(p.p.x - x - .5, p.p.z - z - .5) < 2.5 && Math.abs(p.p.y - y) < 3 && (p.gm === 0 || p.gm === 2) && Math.random() < .5) { p.hurtT = 0; p.damage(1, null, false, 'poison'); } }
+      if (b === B.BLASE && Math.hypot(p.p.x - x - .5, p.p.y - y, p.p.z - z - .5) < 3.5) { p.air = 10; if (Math.random() < .5) particles(x + .5, y + .5, z + .5, [.8, .95, 1], 2, .3, 1.5, -2); } } });
+  // Taucherhelm: Atmen unter Wasser
+  api.on('tick', () => { const w = Blockwelt.armor && Blockwelt.armor.worn; if (w && w.some(s => s && s.id === HELM)) player.air = 10; });
+  // Rätsel: Runen in der richtigen Reihenfolge berühren
+  const RUNES = [B.RROT, B.RGRUEN, B.RBLAU], RNAME = { [B.RROT]: 'Rot', [B.RGRUEN]: 'Grün', [B.RBLAU]: 'Blau' };
+  api.on('interact', e => { if (RUNES.includes(e.id)) { const dn = near(e.x, e.z).find(d => inBox(d, e.x, e.y, e.z)); if (!dn) return false; const st = DG()[dn.key] = DG()[dn.key] || {}; if (st.solved) { toast('Das Rätsel ist gelöst'); return false; } st.seq = (st.seq || []).concat([e.id]); const ord = dn.order; const i = st.seq.length - 1;
+      if (st.seq[i] !== ord[i]) { st.seq = []; toast('Falsch! Die Runen verlöschen …'); sfx('hurt', null, .6, .8); player.hurtT = 0; player.damage(2, null, false, 'magic'); return false; }
+      particles(e.x + .5, e.y + .5, e.z + .5, [.6, .9, 1], 8, .4, 1); sfx('pop', null, .8, 1 + i * .2); if (st.seq.length === ord.length) { st.solved = true; toast('Das Gitter hebt sich!'); for (const [x, y, z] of dn.gates) if (getB(x, y, z) === B.GITTER) setB(x, y, z, 0); if (Blockwelt.quests) Blockwelt.quests.flag('raetsel'); } return false; }
+    if (e.id === B.TUER) { const s = held(); const dn = near(e.x, e.z).find(d => inBox(d, e.x, e.y, e.z)); if (!s || s.id !== KEY) { toast('Verschlossen – du brauchst einen Dungeonschlüssel (der Wächter trägt ihn)'); return false; } if (player.gm !== 1) consumeHeld(); if (dn) { for (const [x, y, z] of dn.doors) if (getB(x, y, z) === B.TUER) setB(x, y, z, 0); const st = DG()[dn.key] = DG()[dn.key] || {}; st.opened = true; } toast('Die Tür öffnet sich knarrend …'); sfx('door', null, 1, .6); return false; } });
+  // Hinweis-Schilder über den Runen
+  const HINT = new Map(); api.on('tick', () => { for (const dn of near(player.p.x, player.p.z)) { if (!dn.hint || HINT.has(dn.key) || player.p.distanceTo(new T3.Vector3(...dn.hint)) > 40) continue; const t = nameTag('Runen: ' + dn.order.map(r => RNAME[r]).join(' → ')); t.position.set(dn.hint[0] + .5, dn.hint[1] + .5, dn.hint[2] + .5); t.scale.set(3, .55, 1); api.scene.add(t); HINT.set(dn.key, t); } });
+  api.on('worldStart', () => { for (const t of HINT.values()) api.scene.remove(t); HINT.clear(); SPW.clear(); cache.clear(); });
+  // Mini-Boss erscheint, wenn man seinen Raum betritt
+  let bT = 0; api.on('tick', dt => { bT -= dt; if (bT > 0 || NET.client) return; bT = 1; for (const dn of near(player.p.x, player.p.z)) { if (!dn.boss) continue; const [x, y, z, t] = dn.boss; const st = DG()[dn.key] = DG()[dn.key] || {}; if (st.bossDown || mobs.some(m => m.dk === dn.key)) continue;
+      if (Math.hypot(player.p.x - x, player.p.z - z) < 7 && Math.abs(player.p.y - y) < 4 && player.alive) { const m = new Mob(t, x + .5, y, z + .5); m.dk = dn.key; mobs.push(m); toast(MOBT[t].title + ' stellt sich dir entgegen!'); sfx('zombie', m.p, 1, .6); } } });
+  api.on('mobKill', e => { if (e.mob && e.mob.dk) { const st = DG()[e.mob.dk] = DG()[e.mob.dk] || {}; st.bossDown = true; st.clearDay = ECO.day || 0; toast('Der Dungeon ist bezwungen! Seine Mauern lassen sich jetzt abbauen.'); jobPay('kill', 'dungeon', 1); if (Blockwelt.quests) Blockwelt.quests.flag('dungeon'); } });
+  // Schutz der Dungeonmauern bis zum Sieg über den Wächter
+  const prot = (x, y, z, b) => { if (b === B.SPAWN || b === 64 || b === 27) return false; const dn = near(x, z).find(d => inBox(d, x, y, z)); return dn && !(DG()[dn.key] || {}).bossDown; };
+  api.on('blockBreak', e => { if (player.gm === 1 && !NET.active) return; if (prot(e.x, e.y, e.z, e.id)) { toast('Magisch geschützt – besiege erst den Wächter dieses Dungeons'); return false; } });
+  api.on('netBlockCheck', e => { if (e.id === 0 && prot(e.x, e.y, e.z, getB(e.x, e.y, e.z))) return false; });
+  // Zurücksetzen nach 3 Tagen (Beute, Wächter, Rätsel, Tür, Fallen)
+  api.on('newDay', ev => { for (const k in DG()) { const st = DG()[k]; if (!st.bossDown || ev.day - (st.clearDay || 0) < 3) continue; const dn = cache.get(k); if (!dn || Math.hypot(player.p.x - (dn.box[0] + dn.box[3]) / 2, player.p.z - (dn.box[2] + dn.box[5]) / 2) < 64) continue;
+      st.bossDown = false; st.solved = false; st.opened = false; st.seq = []; for (const [x, y, z] of dn.gates) setB(x, y, z, B.GITTER); for (const [x, y, z] of dn.doors) setB(x, y, z, B.TUER); for (const [x, y, z] of dn.floors || []) setB(x, y, z, B.BRUCH); for (const [x, y, z] of dn.chests) fill(dn, x, y, z, true); } });
+  // ---------- Dungeonkarte ----------
+  const marks = () => (window.MAPMARKS = window.MAPMARKS || []);
+  api.on('useItem', e => { const s = held(); if (!s || s.id !== KARTE) return; const L = near(player.p.x, player.p.z, 4).filter(d => !(DG()[d.key] || {}).bossDown).map(d => ({ d, x: (d.box[0] + d.box[3]) / 2, z: (d.box[2] + d.box[5]) / 2 })).sort((a, b) => Math.hypot(a.x - player.p.x, a.z - player.p.z) - Math.hypot(b.x - player.p.x, b.z - player.p.z));
+    if (!L.length) { toast('Die Karte zeigt keinen Dungeon in der Nähe'); return false; } const t = L[0]; if (!marks().some(m => m.k === t.d.key)) marks().push({ k: t.d.key, x: t.x, z: t.z, name: t.d.def.name, col: t.d.def.col }); const dist = Math.round(Math.hypot(t.x - player.p.x, t.z - player.p.z)); const dirs = ['Süden', 'Südwesten', 'Westen', 'Nordwesten', 'Norden', 'Nordosten', 'Osten', 'Südosten']; const a = Math.atan2(-(t.x - player.p.x), t.z - player.p.z);
+    toast(t.d.def.name + ': ' + dist + ' m Richtung ' + dirs[((Math.round(a / (Math.PI / 4)) % 8) + 8) % 8] + ' – auf der großen Karte (M) markiert'); if (player.gm !== 1) consumeHeld(); return false; });
+  // ---------- Moosgruft ----------
+  const STB = 28, MOOS = 48, STEIN = 3, LEITER = () => ITKEY.leiter || 0, FACKEL = 27, TRUHE = 64;
+  reg({ id: 'moosgruft', name: 'Moosgruft', col: '#5f9a3a', cell: 256,
+    loot: [['eisenbarren', 2, 6, .8], ['goldbarren', 1, 3, .5], ['weizensamen', 3, 8, .6], ['melonenkerne', 2, 4, .4], ['kuerbiskerne', 2, 4, .4], ['ranke', 2, 5, .6], ['brot', 2, 4, .6], ['dungeonkarte', 1, 1, .25], ['knochenmehl', 3, 8, .5]],
+    treasureLoot: [['moossiegel', 1, 1, 1], ['diamant', 1, 3, .6], ['smaragd', 2, 5, .8], ['eisenbarren', 6, 12, 1], ['taucherhelm', 1, 1, .15], ['gleiter', 1, 1, .2], ['dungeonkarte', 1, 1, .5]],
+    locate(gx, gz) { if (WTYPE === 'sky' || h(gx, gz, SEED + 801) > .5) return null; const cx = gx * 256 + 40 + Math.floor(h(gx, gz, SEED + 802) * 170), cz = gz * 256 + 40 + Math.floor(h(gz, gx, SEED + 803) * 170); const b = Blockwelt.biome ? Blockwelt.biome.at(cx, cz) : 'wiese'; if (b === 'wueste' || b === 'sumpf') return null; const top = heightAt(cx, cz); if (top <= SEA + 2) return null;
+      const oy = Math.max(6, top - 30); const S = 12, G = 4; const rnd = (i) => h(gx * 31 + i, gz * 17 - i, SEED + 804); // Pfad durchs Raster
+      let x = 0, z = 0; const path = [[0, 0]]; const seen = new Set(['0,0']); for (let i = 0; i < 40 && path.length < 9; i++) { const dirs = [[1, 0], [0, 1], [-1, 0], [0, -1]]; const d = dirs[Math.floor(rnd(i) * 4)]; const nx = x + d[0], nz = z + d[1]; if (nx < 0 || nz < 0 || nx >= G || nz >= G || seen.has(nx + ',' + nz)) continue; seen.add(nx + ',' + nz); path.push([nx, nz]); x = nx; z = nz; }
+      if (path.length < 6) return null; const ox = cx - 6, oz = cz - 6; const room = ([a, b]) => [ox + a * S, oz + b * S];
+      const types = path.map((p, i) => i === 0 ? 'start' : i === path.length - 1 ? 'schatz' : i === path.length - 2 ? 'boss' : i === path.length - 3 ? 'raetsel' : ['falle', 'spawner', 'gang', 'falle2', 'spawner', 'gift'][Math.floor(rnd(100 + i) * 6)]);
+      const order = [B.RROT, B.RGRUEN, B.RBLAU].sort((a, b) => rnd(200 + a) - rnd(200 + b));
+      const D = { path, types, ox, oy, oz, S, top, cx, cz, order, chests: [], spawners: [], gates: [], doors: [], floors: [], treasure: [] };
+      let mnx = 1e9, mnz = 1e9, mxx = -1e9, mxz = -1e9; path.forEach(p => { const [rx, rz] = room(p); mnx = Math.min(mnx, rx); mnz = Math.min(mnz, rz); mxx = Math.max(mxx, rx + S); mxz = Math.max(mxz, rz + S); }); D.box = [mnx, oy - 4, mnz, mxx, top + 3, mxz];
+      path.forEach((p, i) => { const [rx, rz] = room(p), t = types[i], mx = rx + 6, mz = rz + 6; if (t === 'start') { } if (t === 'raetsel') D.hint = [mx, oy + 4, mz]; if (t === 'boss') D.boss = [mx, oy + 1, mz, 'wurzelfuerst']; if (t === 'spawner') D.spawners.push([mx, oy + 1, mz, rnd(300 + i) < .5 ? 'rankenlaeufer' : 'sporenbov']);
+        if (t === 'schatz') { D.chests.push([mx - 2, oy + 1, mz], [mx + 2, oy + 1, mz]); D.treasure.push([mx - 2, oy + 1, mz], [mx + 2, oy + 1, mz]); } if (t === 'gang' || t === 'falle') D.chests.push([rx + 2, oy + 1, rz + 2]); });
+      return D; },
+    draw(D, put) { const { path, types, ox, oy, oz, S, order } = D; const H = 7; const room = ([a, b]) => [ox + a * S, oz + b * S]; const r = (i, s) => h(i, s, SEED + 805);
+      path.forEach((p, i) => { const [rx, rz] = room(p);
+        for (let x = rx; x <= rx + S; x++) for (let z = rz; z <= rz + S; z++) for (let y = oy - 1; y <= oy + H; y++) { const wall = x === rx || z === rz || x === rx + S || z === rz + S || y === oy - 1 || y === oy + H; put(x, y, z, wall ? (r(x * 7 + y, z) < .35 ? MOOS : STB) : 0); }
+        put(rx + 1, oy + 4, rz + 1, FACKEL); put(rx + S - 1, oy + 4, rz + S - 1, FACKEL); });
+      // Durchgänge
+      for (let i = 1; i < path.length; i++) { const [a1, b1] = path[i - 1], [a2, b2] = path[i]; const [rx, rz] = room(path[i - 1]); const vert = a1 === a2; const wx = vert ? rx + 6 : (a2 > a1 ? rx + S : rx), wz = vert ? (b2 > b1 ? rz + S : rz) : rz + 6; const gate = types[i] === 'boss', door = types[i] === 'schatz';
+        for (let k = -1; k <= 1; k++) for (let y = oy; y < oy + 4; y++) { const x = vert ? wx + k : wx, z = vert ? wz : wz + k; const id = door && y < oy + 3 ? B.TUER : gate && y < oy + 3 ? B.GITTER : 0; put(x, y, z, door && y === oy + 3 ? STB : id); if (!D._drawn && id === B.TUER) D.doors.push([x, y, z]); if (!D._drawn && id === B.GITTER) D.gates.push([x, y, z]); } }
+      path.forEach((p, i) => { const [rx, rz] = room(p), mx = rx + 6, mz = rz + 6, t = types[i];
+        if (t === 'start') { for (let y = oy; y <= D.top + 2; y++) for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) { const edge = Math.abs(a) === 1 || Math.abs(b) === 1; if (y > oy + 6) put(mx + a, y, mz + b, edge ? (y > D.top ? (r(a, y) < .5 ? MOOS : 0) : STB) : 0); } for (let y = oy; y <= D.top; y++) put(mx, y, mz - 1, LEITER() || STB); put(mx, oy + 1, mz + 3, FACKEL); for (const [a, b] of [[-2, -2], [2, -2], [-2, 2], [2, 2]]) for (let y = D.top + 1; y <= D.top + 3; y++) put(mx + a, y, mz + b, MOOS); }
+        if (t === 'falle') { for (let a = -2; a <= 2; a++) for (let b = -3; b <= 3; b++) { put(mx + a, oy - 1, mz + b, B.BRUCH); if (!D._drawn) D.floors.push([mx + a, oy - 1, mz + b]); put(mx + a, oy - 2, mz + b, 0); put(mx + a, oy - 3, mz + b, B.STACHEL); put(mx + a, oy - 4, mz + b, STB); } }
+        if (t === 'falle2') { put(mx, oy, mz, B.PLATTE); put(mx - 1, oy, mz + 1, B.PLATTE); put(rx, oy + 2, mz, B.PFEIL); put(rx + S, oy + 2, mz, B.PFEIL); put(mx, oy + 2, rz, B.PFEIL); }
+        if (t === 'gift') { put(mx - 2, oy - 1, mz, B.GIFT); put(mx + 2, oy - 1, mz + 2, B.GIFT); put(mx, oy - 1, mz - 3, B.FLAMME); put(mx + 3, oy - 1, mz - 1, B.FLAMME); }
+        if (t === 'spawner') put(mx, oy + 1, mz, B.SPAWN);
+        if (t === 'raetsel') { const used = new Set(); for (const j of [i - 1, i + 1]) { const q = path[j]; if (!q) continue; used.add(q[0] > p[0] ? 'E' : q[0] < p[0] ? 'W' : q[1] > p[1] ? 'S' : 'N'); } const side = ['N', 'S', 'W', 'E'].find(w => !used.has(w)) || 'N';
+          [B.RROT, B.RGRUEN, B.RBLAU].forEach((rid, k) => { const o = 3 + k * 3; if (side === 'N') put(rx + o, oy + 2, rz, rid); else if (side === 'S') put(rx + o, oy + 2, rz + S, rid); else if (side === 'W') put(rx, oy + 2, rz + o, rid); else put(rx + S, oy + 2, rz + o, rid); }); }
+        if (t === 'boss') { for (const [a, b] of [[-4, -4], [4, -4], [-4, 4], [4, 4]]) for (let y = oy; y < oy + H; y++) put(mx + a, y, mz + b, MOOS); }
+        if (t === 'schatz') { put(mx - 2, oy + 1, mz, TRUHE); put(mx + 2, oy + 1, mz, TRUHE); put(mx, oy + 1, mz + 3, FACKEL); }
+        if (t === 'gang' || t === 'falle') put(rx + 2, oy + 1, rz + 2, TRUHE); }); D._drawn = true; } });
+  // ---------- Versunkener Turm ----------
+  reg({ id: 'turm', name: 'Versunkener Turm', col: '#3aa0a0', cell: 320,
+    loot: [['perle', 1, 2, .5], ['schuppe', 2, 5, .7], ['goldbarren', 1, 4, .6], ['roher_fisch', 3, 8, .6], ['dungeonkarte', 1, 1, .3], ['eisenbarren', 2, 5, .7]],
+    treasureLoot: [['taucherhelm', 1, 1, 1], ['perle', 3, 6, 1], ['dungeonkarte', 1, 2, .8], ['diamant', 1, 3, .6], ['smaragd', 2, 6, .8], ['gleiter', 1, 1, .2]],
+    locate(gx, gz) { if (WTYPE === 'sky' || h(gx, gz, SEED + 811) > .7) return null; for (let i = 0; i < 6; i++) { const cx = gx * 320 + 30 + Math.floor(h(gx + i, gz, SEED + 812) * 260), cz = gz * 320 + 30 + Math.floor(h(gz, gx - i, SEED + 813) * 260); const bed = heightAt(cx, cz); if (bed > SEA - 4 || bed < 8) continue;
+        const base = bed - 5, top = SEA + 16; const fl = []; for (let y = base + 5; y < top - 4; y += 5) fl.push(y); const up = fl.find(y => y > SEA) || top - 5; const D = { cx, cz, base, top, up, chests: [[cx + 3, base, cz + 3], [cx - 3, top - 4, cz - 3], [cx + 3, up + 1, cz - 3]], treasure: [[cx + 3, base, cz + 3]], spawners: [[cx, base + 6, cz, 'gezeitenwacht'], [cx - 2, Math.min(base + 11, top - 6), cz + 2, 'gezeitenwacht']], gates: [], doors: [], floors: [], boss: [cx, top - 4, cz, 'gezeitenhueter'] };
+        D.box = [cx - 6, base - 1, cz - 6, cx + 6, top + 2, cz + 6]; return D; } return null; },
+    draw(D, put) { const { cx, cz, base, top } = D; const lv = []; for (let y = base + 5; y < top - 4; y += 5) lv.push(y);
+      for (let x = cx - 5; x <= cx + 5; x++) for (let z = cz - 5; z <= cz + 5; z++) for (let y = base - 1; y <= top; y++) { const wall = Math.abs(x - cx) === 5 || Math.abs(z - cz) === 5, floor = y === base - 1 || lv.includes(y) || y === top - 5; const win = wall && y % 5 === 2 && (Math.abs(x - cx) === 0 || Math.abs(z - cz) === 0);
+        put(x, y, z, wall || floor ? (win ? (y <= SEA ? B.GEZ : 0) : (h(x, y * 3 + z, SEED + 815) < .2 ? STB : B.GEZ)) : (y <= SEA ? 22 : 0)); }
+      for (let x = cx - 5; x <= cx + 5; x++) for (let z = cz - 5; z <= cz + 5; z++) if ((Math.abs(x - cx) === 5 || Math.abs(z - cz) === 5) && (x + z) % 2 === 0) put(x, top + 1, z, B.GEZ);
+      for (let y = base; y < top - 4; y++) { put(cx + 4, y, cz + 4, y <= SEA ? 22 : 0); put(cx + 4, y, cz + 3, LEITER() || B.GEZ); } for (const y of lv.concat([top - 5])) { put(cx + 4, y, cz + 4, 0); put(cx + 4, y, cz + 3, LEITER() || 0); }
+      // Schatzkammer im Keller hinter der Tür
+      for (let x = cx + 1; x <= cx + 4; x++) for (let z = cz + 1; z <= cz + 4; z++) for (let y = base; y < base + 4; y++) { const wall = x === cx + 1 || z === cz + 1; put(x, y, z, wall ? B.GEZ : (y <= SEA ? 22 : 0)); } put(cx + 4, base, cz + 4, B.GEZ);
+      for (let y = base; y < base + 2; y++) { put(cx + 1, y, cz + 3, B.TUER); if (!D._drawn) D.doors.push([cx + 1, y, cz + 3]); } put(cx + 3, base, cz + 3, 64); put(cx + 2, base + 1, cz + 2, B.BLASE);
+      put(cx - 3, base, cz - 3, B.BLASE); put(cx + 3, base + 6, cz - 3, B.BLASE); put(cx - 3, top - 4, cz - 3, 64); put(cx + 3, D.up + 1, cz - 3, 64); for (const s of D.spawners) put(s[0], s[1], s[2], B.SPAWN);
+      put(cx - 2, top - 5 + 1, cz + 2, B.PLATTE); put(cx - 5, top - 3, cz + 2, B.PFEIL); put(cx, top - 4, cz - 2, FACKEL); put(cx + 2, top - 4, cz + 2, FACKEL); put(cx, base, cz - 2, B.FLAMME); D._drawn = true; } });
+  Blockwelt.dungeon = { register: reg, near, inBox, DG, fill, B, KEY, humanoid, poison, SPW };
+  // ---------- Quests ----------
+  if (Blockwelt.quests) Blockwelt.quests.chapter('dungeons', 'Dungeons', [
+    { id: 'dg_karte', t: 'Schatzsucher', d: 'Besitze eine Dungeonkarte (Kartograf im Dorf oder Truhen).', have: [['dungeonkarte', 1]], r: [['@', 100]] },
+    { id: 'dg_raetsel', t: 'Runenkundig', d: 'Löse ein Runenrätsel in einem Dungeon.', val: ['Rätsel gelöst', () => Blockwelt.quests.flags.raetsel || 0, 1], r: [['@', 200]] },
+    { id: 'dg_boss', t: 'Dungeonbezwinger', d: 'Besiege den Wächter eines Dungeons.', val: ['Dungeons bezwungen', () => Blockwelt.quests.flags.dungeon || 0, 1], r: [['@', 400], ['smaragd', 3]] },
+    { id: 'dg_elite', t: 'Elitejäger', d: 'Besiege 5 Elite-Gegner (leuchtend, mit ★).', val: ['Elite besiegt', () => Blockwelt.quests.flags.elite || 0, 5], r: [['@', 300]] },
+    { id: 'dg_helm', t: 'Tiefseetaucher', d: 'Finde einen Taucherhelm im Versunkenen Turm.', have: [['taucherhelm', 1]], r: [['@', 300]] },
+    { id: 'dg_drei', t: 'Kerkermeister', d: 'Bezwinge 3 Dungeons.', val: ['Dungeons bezwungen', () => Blockwelt.quests.flags.dungeon || 0, 3], r: [['@', 1000], ['diamant', 3]] } ], { section: 'Welt', world: 'normal', icon: 'dungeonkarte' });
+});

@@ -14,6 +14,7 @@
     "natur.js",
     "biome.js",
     "dorf.js",
+    "dungeons.js",
     "redstone.js",
     "kabel.js",
     "minimap.js",
