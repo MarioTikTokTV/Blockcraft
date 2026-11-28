@@ -31,7 +31,7 @@ const NET = {
   broadcast(m, except) { if (this.tr) this.tr.send('*', m, except); },
   // ---------- gemeinsame Funktionen ----------
   queueBlock(x, y, z, id, m) { this.bq.push([x, y, z, id, m]); },
-  chat(text, raw) { if (this.client) this.send({ t: 'chat', text, raw: !!raw }); else { const line = raw ? text : '<' + myName() + '> ' + text; addChat(line); this.broadcast({ t: 'chat', line }); } },
+  chat(text, raw) { if (this.client) this.send({ t: 'chat', text, raw: !!raw }); else { const line = raw ? text : '<' + (window.CHATTAG ? CHATTAG(LOCALKEY) : '') + myName() + '> ' + text; addChat(line); this.broadcast({ t: 'chat', line }); } },
   pm(to, text) { if (this.client) this.send({ t: 'pm', to, text }); else { const id = this.idByName(to); if (!id) { errMsg('Spieler nicht online'); return; } this.sendTo(id, { t: 'chat', line: '[' + myName() + ' → dir] ' + text, col: '#f0c8ff' }); addChat('[du → ' + to + '] ' + text, '#f0c8ff'); } },
   notify(to, msg) { if (to === LOCALKEY) { okMsg(msg); updMoney(); return; } const id = this.idByName(to); if (id) { this.sendTo(id, { t: 'chat', line: msg, col: '#a6f08a' }); this.sendTo(id, { t: 'acct', acct: pubAcct(acctOf(to)) }); } },
   eco(op, a) { return new Promise(res => { const q = this.rq++; this.reqs[q] = res; this.send({ t: 'eco', op, a, q }); setTimeout(() => { if (this.reqs[q]) { delete this.reqs[q]; res({ ok: false, msg: 'Keine Antwort vom Server' }); } }, 8000); }); },
@@ -52,7 +52,7 @@ const NET = {
     switch (m.t) {
       case 'pos': if (Array.isArray(m.p) && m.p.length === 5 && m.p.every(Number.isFinite)) { c.p = m.p; c.gm = m.gm | 0; c.h = IT[m.h] ? m.h : 0; c.s = m.s | 0; } break;
       case 'b': if (Array.isArray(m.l)) { const ok = [], back = []; for (const b of m.l.slice(0, 5000)) { if (Array.isArray(b) && b.length >= 5 && !EV.emit('netBlockCheck', { x: b[0], y: b[1], z: b[2], id: b[3], by: c.name })) { back.push([b[0], b[1], b[2], getB(b[0], b[1], b[2]), getM(b[0], b[1], b[2]) || 0]); continue; } this.applyBlock(b, c.name); ok.push(b); } if (ok.length) this.broadcast({ t: 'b', l: ok }, from); if (back.length) this.sendTo(from, { t: 'b', l: back }); } break;
-      case 'chat': { const text = String(m.text || '').slice(0, 256); if (!EV.emit('chat', { text, from: c.name })) break; const line = m.raw ? text : '<' + c.name + '> ' + text; addChat(line); this.broadcast({ t: 'chat', line }); break; }
+      case 'chat': { const text = String(m.text || '').slice(0, 256); if (!EV.emit('chat', { text, from: c.name })) break; const line = m.raw ? text : '<' + (window.CHATTAG ? CHATTAG(c.name) : '') + c.name + '> ' + text; addChat(line); this.broadcast({ t: 'chat', line }); break; }
       case 'pm': { const text = String(m.text || '').slice(0, 256); if (String(m.to).toLowerCase() === myName().toLowerCase()) { addChat('[' + c.name + ' → dir] ' + text, '#f0c8ff'); break; } const id = this.idByName(m.to); if (id) this.sendTo(id, { t: 'chat', line: '[' + c.name + ' → dir] ' + text, col: '#f0c8ff' }); else this.sendTo(from, { t: 'chat', line: 'Spieler nicht online', col: '#ff8a7a' }); break; }
       case 'eco': { const r = ecoOp(c.name, String(m.op), m.a || {}); if (r.notify) r.notify.forEach(n => this.notify(n.to, n.msg)); delete r.notify; this.sendTo(from, { t: 'ecoR', q: m.q, r }); break; }
       case 'setweather': if (this.guestCheats) setWeather(!!m.rain); break;

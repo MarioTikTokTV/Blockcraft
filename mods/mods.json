@@ -10,6 +10,7 @@
     "ruestung.js",
     "verzaubern.js",
     "dorfbewohner.js",
+    "natur.js",
     "bauen.js",
     "redstone.js",
     "kabel.js",
@@ -25,7 +26,9 @@
     "deathpoint.js",
     "twerk.js",
     "bosse.js",
-    "abenteuer.js"
+    "abenteuer.js",
+    "skyblock.js",
+    "himmel.js"
   ],
   "packs": {
     "exnihilo": {
@@ -141,6 +144,30 @@
       [
         "faden",
         2
+      ],
+      [
+        "kaktus",
+        1
+      ],
+      [
+        "melonenkerne",
+        2
+      ],
+      [
+        "kuerbiskerne",
+        2
+      ],
+      [
+        "eis",
+        2
+      ],
+      [
+        "roter_pilz",
+        1
+      ],
+      [
+        "brauner_pilz",
+        1
       ]
     ],
     "inv": [],

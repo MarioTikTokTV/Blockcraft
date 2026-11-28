@@ -175,6 +175,7 @@ EV.on('useItem', e => { const s = held(); if (!s || !e.target || (s.id !== FLINT
 // ---------- Reisen ----------
 let portalT = 0, portalCd = 0; const pOv = document.createElement('div'); pOv.style.cssText = 'position:absolute;inset:0;pointer-events:none;opacity:0;transition:opacity .15s'; document.getElementById('hud').appendChild(pOv);
 function travel(id) {
+  if (!EV.emit('portalTravel', { id, from: dimKind(player.p.x) })) return;
   const p = player.p, k = dimIdx(p.x); let dest;
   if (id === 84) { const toNether = k === 0; const tk = toNether ? 1 : 0; const rx = relX(p.x) * (toNether ? 1 / 8 : 8), rz = p.z * (toNether ? 1 / 8 : 8); dest = buildPortalAt(tk * DIMW + rx, rz, tk, 84, 46).spawn; if (Blockwelt.quests) Blockwelt.quests.flag(toNether ? 'dim_nether' : 'nether_back'); }
   else { const key = pk(Math.floor(p.x), Math.floor(p.y), Math.floor(p.z)), key2 = pk(Math.floor(p.x), Math.floor(p.y + 1), Math.floor(p.z)); dest = DIMSAVE.links[key] || DIMSAVE.links[key2]; if (!dest) { toast('Dieses Portal ist mit nichts verbunden – zünde es neu an'); return; } }

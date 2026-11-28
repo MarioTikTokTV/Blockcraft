@@ -349,7 +349,7 @@ function interact() {
   if (u === 'bed') { player.spawn = [x + .5, y + 1, z + .5]; if (sunY() < -.02) { if (mobs.some(m => m.C.hostile && !m.dead && m.p.distanceTo(player.p) < 8)) { toast('Du kannst jetzt nicht schlafen, Monster sind in der Nähe'); return true; } sleep(); } else toast('Spawnpunkt gesetzt. Schlafen geht nur nachts.'); return true; }
   return false;
 }
-function sleep() { $('fade').style.opacity = 1; sfx('sleep', null, .8); setTimeout(() => { dayT = 0.01; mobs.filter(m => m.C.hostile && !m.C.boss).forEach(m => m.remove()); saveGame(); toast('Guten Morgen!'); $('fade').style.opacity = 0; }, 1300); }
+function sleep() { $('fade').style.opacity = 1; sfx('sleep', null, .8); setTimeout(() => { if (dayT > .2 && !NET.client) { ECO.day = (ECO.day || 0) + 1; EV.emit('newDay', { day: ECO.day }); } dayT = 0.01; mobs.filter(m => m.C.hostile && !m.C.boss).forEach(m => m.remove()); saveGame(); toast('Guten Morgen!'); $('fade').style.opacity = 0; }, 1300); }
 function place() {
   if (player.gm === 2 || player.gm === 3) return false;
   const s = held(); if (!s || !target) return false; const it = IT[s.id]; if (!it.block) return false; const bid = it.block;
@@ -605,7 +605,7 @@ function frame() {
   requestAnimationFrame(frame); const now = performance.now(); let dt = Math.min(.05, (now - lastT) / 1000); lastT = now;
   fpsN++; fpsT += dt; if (fpsT > 1) { fps = fpsN; fpsN = 0; fpsT = 0; }
   if (running) {
-    if (RULES.doDaylightCycle) dayT = (dayT + dt / DAYLEN) % 1;
+    if (RULES.doDaylightCycle) { const d0 = dayT; dayT = (dayT + dt / DAYLEN) % 1; if (dayT < d0 && !NET.client) { ECO.day = (ECO.day || 0) + 1; EV.emit('newDay', { day: ECO.day }); } }
     updatePlayer(dt);
     for (let i = mobs.length - 1; i >= 0; i--) if (mobs[i]) mobs[i].update(dt);
     for (let i = arrows.length - 1; i >= 0; i--) arrows[i] && arrows[i].update(dt);

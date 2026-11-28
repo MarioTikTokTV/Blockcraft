@@ -144,9 +144,9 @@ Blockwelt.mod({ id: 'questbook', name: 'Abenteuerbuch', version: '2.0', author: 
   }
   api.ui.gui('quests', () => {
     const c = CH.find(x => x.id === cur) || CH[0]; if (!c) return { html: '<div class="gp panel">Keine Quests.</div>' };
-    let tot = 0, dn = 0; CH.forEach(x => { const [a, b] = chProg(x); dn += a; tot += b; });
+    let tot = 0, dn = 0; CH.filter(x => !x.world || x.world === WTYPE).forEach(x => { const [a, b] = chProg(x); dn += a; tot += b; });
     const SEC = WTYPE === 'sky' ? ['Das Ziel', 'Ex Nihilo'].concat(SECTIONS.filter(x => x !== 'Das Ziel' && x !== 'Ex Nihilo')) : SECTIONS; const secs = SEC.concat([...new Set(CH.map(x => x.section))].filter(s => !SEC.includes(s)));
-    const side = secs.map(sn => { const list = CH.filter(x => x.section === sn); if (!list.length) return ''; return `<div class="qb-sec">${esc(sn)}</div>` + list.map(x => { const [a, b] = chProg(x); const bang = x.list.some(q => state(q) === 'claim'); const ic = x.icon && sid(x.icon) ? ICONURL[sid(x.icon)] : iconOf(x.list[0]);
+    const side = secs.map(sn => { const list = CH.filter(x => x.section === sn && (!x.world || x.world === WTYPE)); if (!list.length) return ''; return `<div class="qb-sec">${esc(sn)}</div>` + list.map(x => { const [a, b] = chProg(x); const bang = x.list.some(q => state(q) === 'claim'); const ic = x.icon && sid(x.icon) ? ICONURL[sid(x.icon)] : iconOf(x.list[0]);
       return `<div class="qb-ch${x.id === c.id ? ' on' : ''}" data-act="qtab" data-c="${x.id}">${ic ? `<img src="${ic}">` : ''}<div class="t"><span>${esc(x.title)}</span><small>${a} / ${b}</small><div class="mini"><i style="width:${a / b * 100}%"></i></div></div>${bang ? '<span class="bang">!</span>' : ''}</div>`; }).join(''); }).join('');
     const [a, b] = chProg(c); const q = sel && c.list.find(x => x.id === sel);
     const html = `<div class="qb"><div class="qb-side"><div class="qb-head"><b>Abenteuerbuch</b><span style="font-size:12px;color:#b9a98a">${dn} von ${tot} Quests erledigt</span><div class="qb-bar"><i style="width:${dn / (tot || 1) * 100}%"></i></div></div><div class="qb-list">${side}</div></div>

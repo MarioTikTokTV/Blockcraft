@@ -1,5 +1,5 @@
 // ===================== Hilfen, Rauschen =====================
-const TS = 32, ATL = 16; // Kachelgröße 32x32, Atlas 16x16 Kacheln
+const TS = 32, ATL = 32; // Kachelgröße 32x32, Atlas 16x16 Kacheln
 function hsh(x, y, z, s) { let h = Math.imul(x | 0, 374761393) + Math.imul(y | 0, 668265263) + Math.imul(z | 0, 1440662683) + Math.imul(s | 0, 1274126177); h = Math.imul(h ^ (h >>> 13), 1274126177); h ^= h >>> 16; return (h >>> 0) / 4294967296; }
 function sm(t) { return t * t * (3 - 2 * t); }
 function vn2(x, z, s) { const xi = Math.floor(x), zi = Math.floor(z), u = sm(x - xi), v = sm(z - zi); const a = hsh(xi, 0, zi, s), b = hsh(xi + 1, 0, zi, s), c = hsh(xi, 0, zi + 1, s), d = hsh(xi + 1, 0, zi + 1, s); return a + (b - a) * u + (c - a) * v + (a - b - c + d) * u * v; }

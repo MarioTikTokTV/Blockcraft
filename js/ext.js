@@ -65,7 +65,7 @@ function updSugg() {
   if (v[0] === '/') {
     const parts = v.slice(1).split(' ');
     if (parts.length === 1) suggList = [...new Set(Object.values(CMDS))].filter(c => c.aliases.some(a => a.startsWith(parts[0].toLowerCase()))).map(c => '/' + c.name + ' ' + (c.usage || ''));
-    else { const c = CMDS[parts[0].toLowerCase()]; const last = parts[parts.length - 1].toLowerCase(); if (c && c.complete) suggList = c.complete(parts.length - 2, last).filter(x => x.startsWith(last)).slice(0, 12); else if (c) suggList = ['/' + c.name + ' ' + (c.usage || '')]; }
+    else { const c = CMDS[parts[0].toLowerCase()]; const last = parts[parts.length - 1].toLowerCase(); if (c && c.complete) suggList = c.complete(parts.length - 2, last, parts.slice(1)).filter(x => x.startsWith(last)).slice(0, 12); else if (c) suggList = ['/' + c.name + ' ' + (c.usage || '')]; }
   }
   s.textContent = suggList.slice(0, 12).join('\n');
 }
@@ -179,7 +179,7 @@ const JOBS = {
   koch: { n: 'Koch', d: 'Im Ofen braten und schmelzen', smelt: { 136: 3, 138: 3, 140: 2.5, 142: 2.5, 102: 2, 103: 3, 13: .6, 3: .3, 107: .4, 101: .5 } },
   gaertner: { n: 'Gärtner', d: 'Setzlinge pflanzen und wachsen lassen', plant: 4 }
 };
-const MAXJOBS = 3, GENMAX = 8;
+const MAXJOBS = 3, GENMAX = 10;
 const needXP = l => Math.round(60 * Math.pow(l, 1.6));
 const genCost = l => 500 * Math.pow(2, l - 1);
 function acctOf(k) { return ECO.accounts[k] || (ECO.accounts[k] = { money: WTYPE === 'sky' ? 100 : 0, jobs: {}, gen: 1 }); }
@@ -187,21 +187,21 @@ function myAcct() { return NET.client ? NET.acct : acctOf(LOCALKEY); }
 function resolveAcct(n) { if (!n) return null; const l = n.toLowerCase(); if (l === myName().toLowerCase() && !NET.client) return LOCALKEY; return Object.keys(ECO.accounts).find(k => dispName(k).toLowerCase() === l) || null; }
 function pubAcct(a) { return { money: a.money, jobs: a.jobs, gen: a.gen }; }
 // Läuft beim Einzelspieler/Host. name = Kontoschlüssel. Ergebnis: {ok,msg,give,acct,data,tp,notify}
-function newIsland(name) { const idx = Object.keys(ECO.islands).length; const used = new Set(Object.values(ECO.islands).map(v => v.o + '')); let k = idx, ox, oz; do { ox = (k % 8) * 160; oz = Math.floor(k / 8) * 160; k++; } while (used.has(ox + ',' + oz)); return ECO.islands[name] = { o: [ox, oz], spawn: placeIsland(ox, oz, name), own: name !== LOCALKEY }; }
+function newIsland(name, tpl) { const idx = Object.keys(ECO.islands).length; const used = new Set(Object.values(ECO.islands).map(v => v.o + '').concat(ECO.usedO || [])); let k = idx, ox, oz; do { ox = (k % 8) * 160; oz = Math.floor(k / 8) * 160; k++; } while (used.has(ox + ',' + oz)); return ECO.islands[name] = { o: [ox, oz], spawn: (ECO.usedO = (ECO.usedO || []).concat([ox + ',' + oz]), placeIsland(ox, oz, name, tpl)), own: name !== LOCALKEY }; }
 function ecoOp(name, op, a = {}) {
   const ac = acctOf(name); const R = (ok, msg, x) => Object.assign({ ok, msg, acct: pubAcct(ac) }, x || {});
   switch (op) {
     case 'bal': return R(true, 'Kontostand: ' + fmt(ac.money) + ' Münzen');
     case 'earn': { const amt = clamp(+a.amt || 0, 0, 500); ac.money += amt; const j = ac.jobs[a.job]; let msg = null; if (j) { j.xp += amt; if (j.xp >= needXP(j.lvl)) { j.xp -= needXP(j.lvl); j.lvl++; msg = '★ ' + JOBS[a.job].n + ' ist jetzt Level ' + j.lvl + '!'; } } return R(true, msg); }
-    case 'sell': { let sum = 0; for (const s of a.items || []) { const p = PR[s.id] ? PR[s.id][1] : 0; sum += p * s.n; } ac.money += sum; return R(true, 'Verkauft für ' + fmt(sum) + ' Münzen'); }
-    case 'buy': { const p = PR[a.id] && PR[a.id][0]; const n = clamp(Math.floor(a.n || 1), 1, 640); if (!p) return R(false, 'Nicht im Shop'); const cost = p * n; if (ac.money < cost) return R(false, 'Zu wenig Geld (' + fmt(cost) + ' nötig)'); ac.money -= cost; return R(true, 'Gekauft: ' + n + '× ' + IT[a.id].name + ' für ' + fmt(cost), { give: [{ id: a.id, n }] }); }
+    case 'sell': { let sum = 0; for (const s of a.items || []) { const p = PR[s.id] ? PR[s.id][1] : 0; sum += (window.SELLPRICE ? SELLPRICE(s.id, s.n, p) : p * s.n); } ac.money += sum; return R(true, 'Verkauft für ' + fmt(sum) + ' Münzen'); }
+    case 'buy': { if (window.SHOPLOCK) { const lk = SHOPLOCK(name, a.id); if (lk) return R(false, lk); } const p = PR[a.id] && PR[a.id][0]; const n = clamp(Math.floor(a.n || 1), 1, 640); if (!p) return R(false, 'Nicht im Shop'); const cost = p * n; if (ac.money < cost) return R(false, 'Zu wenig Geld (' + fmt(cost) + ' nötig)'); ac.money -= cost; return R(true, 'Gekauft: ' + n + '× ' + IT[a.id].name + ' für ' + fmt(cost), { give: [{ id: a.id, n }] }); }
     case 'pay': { const to = resolveAcct(a.to); const amt = Math.floor(+a.amt); if (!to || to === name) return R(false, 'Unbekannter Spieler'); if (!(amt > 0)) return R(false, 'Ungültiger Betrag'); if (ac.money < amt) return R(false, 'Zu wenig Geld'); ac.money -= amt; acctOf(to).money += amt; return R(true, fmt(amt) + ' Münzen an ' + dispName(to) + ' gezahlt', { notify: [{ to, msg: dispName(name) + ' hat dir ' + fmt(amt) + ' Münzen gezahlt.' }] }); }
     case 'top': return R(true, null, { data: Object.entries(ECO.accounts).map(([k, v]) => [dispName(k), v.money]).sort((x, y) => y[1] - x[1]).slice(0, 10) });
     case 'job': { const key = a.key; if (!JOBS[key]) return R(false, 'Unbekannter Job'); if (a.leave) { delete ac.jobs[key]; return R(true, 'Job verlassen: ' + JOBS[key].n); } if (ac.jobs[key]) return R(false, 'Du hast diesen Job schon'); if (Object.keys(ac.jobs).length >= MAXJOBS) return R(false, 'Maximal ' + MAXJOBS + ' Jobs'); ac.jobs[key] = { lvl: 1, xp: 0 }; return R(true, 'Neuer Job: ' + JOBS[key].n); }
     case 'genup': { if (ac.gen >= GENMAX) return R(false, 'Maximale Stufe erreicht'); const c = genCost(ac.gen); if (ac.money < c) return R(false, 'Upgrade kostet ' + fmt(c) + ' Münzen'); ac.money -= c; ac.gen++; return R(true, 'Erzgenerator auf Stufe ' + ac.gen + ' verbessert!'); }
     case 'ahlist': return R(true, null, { data: ECO.listings.map(l => Object.assign({}, l, { sellerName: dispName(l.seller), mine: l.seller === name })) });
-    case 'ahsell': { const it = a.item; const price = Math.floor(+a.price); if (!it || !IT[it.id] || !(price > 0) || price > 1e7) return R(false, 'Ungültiges Angebot', { give: it ? [it] : null }); if (ECO.listings.filter(l => l.seller === name).length >= 10) return R(false, 'Maximal 10 Angebote', { give: [it] }); ECO.listings.push({ lid: ECO.nextL++, item: { id: it.id, n: it.n, d: it.d }, price, seller: name, ts: Date.now() }); return R(true, 'Angebot eingestellt: ' + it.n + '× ' + IT[it.id].name + ' für ' + fmt(price)); }
-    case 'ahbuy': { const i = ECO.listings.findIndex(l => l.lid === a.lid); if (i < 0) return R(false, 'Angebot nicht mehr da'); const l = ECO.listings[i]; if (l.seller === name) return R(false, 'Das ist dein eigenes Angebot'); if (ac.money < l.price) return R(false, 'Zu wenig Geld'); ac.money -= l.price; acctOf(l.seller).money += l.price; ECO.listings.splice(i, 1); return R(true, 'Gekauft: ' + l.item.n + '× ' + IT[l.item.id].name, { give: [l.item], notify: [{ to: l.seller, msg: dispName(name) + ' hat dein Angebot (' + l.item.n + '× ' + IT[l.item.id].name + ') für ' + fmt(l.price) + ' gekauft.' }] }); }
+    case 'ahsell': { const it = a.item; const price = Math.floor(+a.price); if (!it || !IT[it.id] || !(price > 0) || price > 1e7) return R(false, 'Ungültiges Angebot', { give: it ? [it] : null }); if (ECO.listings.filter(l => l.seller === name).length >= 10) return R(false, 'Maximal 10 Angebote', { give: [it] }); ECO.listings.push({ lid: ECO.nextL++, item: { id: it.id, n: it.n, d: it.d }, price, seller: name, ts: Date.now(), day: ECO.day || 0 }); return R(true, 'Angebot eingestellt: ' + it.n + '× ' + IT[it.id].name + ' für ' + fmt(price)); }
+    case 'ahbuy': { const i = ECO.listings.findIndex(l => l.lid === a.lid); if (i < 0) return R(false, 'Angebot nicht mehr da'); const l = ECO.listings[i]; if (l.seller === name) return R(false, 'Das ist dein eigenes Angebot'); if (ac.money < l.price) return R(false, 'Zu wenig Geld'); ac.money -= l.price; acctOf(l.seller).money += Math.floor(l.price * .95); ECO.listings.splice(i, 1); /* 5 % Gebühr */ return R(true, 'Gekauft: ' + l.item.n + '× ' + IT[l.item.id].name, { give: [l.item], notify: [{ to: l.seller, msg: dispName(name) + ' hat dein Angebot (' + l.item.n + '× ' + IT[l.item.id].name + ') für ' + fmt(l.price) + ' gekauft – du erhältst ' + fmt(Math.floor(l.price * .95)) + ' (5 % Gebühr).' }] }); }
     case 'ahcancel': { const i = ECO.listings.findIndex(l => l.lid === a.lid && l.seller === name); if (i < 0) return R(false, 'Nicht gefunden'); const l = ECO.listings.splice(i, 1)[0]; return R(true, 'Angebot zurückgezogen', { give: [l.item] }); }
     case 'ishome': { if (WTYPE !== 'sky') return R(false, 'Das ist keine Skyblock-Welt'); let isl = ECO.islands[name];
       // Mitspieler erscheinen auf derselben Spawninsel wie der Host (eigene Insel nur mit /is neu)
@@ -211,11 +211,12 @@ function ecoOp(name, op, a = {}) {
       const key = t === myName().toLowerCase() ? LOCALKEY : Object.keys(ECO.islands).find(k => k.toLowerCase() === t); const isl = key && ECO.islands[key];
       if (!isl) return R(false, 'Keine Insel von „' + a.to + '“ gefunden');
       if (key === name || (ECO.islands[name] && ECO.islands[name].o + '' === isl.o + '')) return R(false, 'Das ist schon deine Insel');
-      if (op === 'isjoin') { ECO.islands[name] = { o: isl.o, spawn: isl.spawn, shared: dispName(key) }; return R(true, 'Du wohnst jetzt mit ' + dispName(key) + ' auf einer gemeinsamen Insel. /is bringt dich immer hierher.', { tp: isl.spawn, notify: [{ to: key, msg: dispName(name) + ' ist jetzt auf deiner Insel zu Hause.' }] }); }
+      if (op === 'isjoin') { if (!isl.warp && !(isl.invites || []).includes(name)) return R(false, 'Du brauchst eine Einladung (/is einladen ' + dispName(name) + ' beim Besitzer) oder die Insel muss öffentlich sein'); isl.invites = (isl.invites || []).filter(k => k !== name); ECO.islands[name] = { o: isl.o, spawn: isl.spawn, shared: dispName(key) }; return R(true, 'Du wohnst jetzt mit ' + dispName(key) + ' auf einer gemeinsamen Insel. /is bringt dich immer hierher.', { tp: isl.spawn, notify: [{ to: key, msg: dispName(name) + ' ist jetzt auf deiner Insel zu Hause.' }] }); }
       return R(true, 'Willkommen auf der Insel von ' + dispName(key) + '! Mit /is kommst du zurück nach Hause.', { tp: isl.spawn, visit: true }); }
-    case 'isnew': { if (WTYPE !== 'sky') return R(false, 'Das ist keine Skyblock-Welt'); delete ECO.islands[name]; const isl = newIsland(name); return R(true, null, { tp: isl.spawn }); }
+    case 'isnew': { if (WTYPE !== 'sky') return R(false, 'Das ist keine Skyblock-Welt'); delete ECO.islands[name]; const isl = newIsland(name, a.tpl); return R(true, null, { tp: isl.spawn }); }
     case 'isinfo': { const isl = ECO.islands[name]; if (!isl) return R(false, 'Du hast noch keine Insel'); return R(true, 'Insel bei ' + isl.o.join(', ') + ' · Inselwert: ' + fmt(islandValue(isl.o)) + ' · Generator-Stufe ' + ac.gen); }
   }
+  { const out = { res: null }; EV.emit('ecoOp', { name, op, a, ac, R, out }); if (out.res) return out.res; }
   return R(false, 'Unbekannte Aktion');
 }
 function islandValue(o) { let v = 0; for (const [ck2, m] of MODS) { const [cx, cz] = ck2.split(',').map(Number); if (Math.abs(cx * 16 - o[0]) > 64 || Math.abs(cz * 16 - o[1]) > 64) continue; for (const k in m) { const id = m[k]; if (!id) continue; v += PR[id] ? Math.max(1, PR[id][1]) : 1; } } return v; }
@@ -252,12 +253,12 @@ cmd(['jobs', 'job', 'berufe'], { cheat: false, usage: '[join|leave <job>]', desc
 cmd(['sell', 'verkaufen'], { cheat: false, usage: '<hand|all>', desc: 'Gegenstände verkaufen', complete: () => ['hand', 'all'], run(a) { if (a[0] === 'all' || a[0] === 'alles') sellAll(); else sellSlot(player.sel); } });
 cmd(['shop', 'laden'], { cheat: false, desc: 'Shop öffnen', run: () => openGui('shop') });
 cmd(['ah', 'auktion', 'markt'], { cheat: false, usage: '[sell <preis>]', desc: 'Auktionshaus (Handel mit Spielern)', run(a) { if (a[0] === 'sell' || a[0] === 'verkaufen') return ahSell(num(a[1])); openGui('ah'); } });
-cmd(['is', 'insel', 'island'], { cheat: false, usage: '[home|info|neu|besuchen <Name>|beitreten <Name>]', desc: 'Skyblock-Insel', complete: (i) => i >= 1 ? NET.names().filter(n => n !== myName()).map(n => n.toLowerCase()) : ['home', 'info', 'neu', 'besuchen', 'beitreten'], run(a, ctx) {
+cmd(['is', 'insel', 'island'], { cheat: false, usage: '[home|info|neu|besuchen <Name>|beitreten <Name>]', desc: 'Skyblock-Insel', complete: (i, last, args) => i >= 1 ? (/^neu$/i.test((args && args[0]) || '') ? ['klassisch', 'wueste', 'schnee', 'pilz', 'bestaetigen'] : NET.names().filter(n => n !== myName()).map(n => n.toLowerCase())) : ['home', 'info', 'neu', 'besuchen', 'beitreten', 'wert', 'top', 'einladen', 'rauswerfen', 'warp', 'warps', 'oeffentlich'], run(a, ctx) {
   const s = (a[0] || 'home').toLowerCase();
   if (s === 'besuchen' || s === 'visit') return ecoDo('isvisit', { to: a[1] });
   if (s === 'beitreten' || s === 'join') { if (a[2] !== 'bestaetigen') { ctx.out('Du ziehst auf die Insel von ' + (a[1] || '?') + ' und teilst sie dir mit ihr/ihm. Deine alte Insel bleibt bestehen. Tippe /is beitreten ' + (a[1] || 'Name') + ' bestaetigen', '#ffb070'); return; } return ecoDo('isjoin', { to: a[1] }); }
   if (s === 'info') return ecoDo('isinfo');
-  if (s === 'neu' || s === 'reset') { if (a[1] !== 'bestaetigen') { ctx.out('Achtung: Du bekommst eine neue, leere Insel. Tippe /is neu bestaetigen', '#ffb070'); return; } player.inv.fill(null); updHotbar(); return ecoDo('isnew').then(() => giveStarter()); }
+  if (s === 'neu' || s === 'reset') { const TPL = ['klassisch', 'wueste', 'schnee', 'pilz']; const tpl = TPL.includes((a[1] || '').toLowerCase()) ? a[1].toLowerCase() : 'klassisch'; const ok = a.includes('bestaetigen'); if (!ok) { ctx.out('Achtung: Du bekommst eine neue Insel. Vorlagen: klassisch, wueste, schnee, pilz. Tippe z. B. /is neu ' + tpl + ' bestaetigen', '#ffb070'); return; } player.inv.fill(null); updHotbar(); return ecoDo('isnew', { tpl }).then(() => giveStarter()); }
   return ecoDo('ishome');
 } });
 cmd(['generator', 'gen'], { cheat: false, usage: '[upgrade]', desc: 'Erzgenerator-Stufe', run(a, ctx) { if (a[0] === 'upgrade') return ecoDo('genup'); const L = myAcct().gen; ctx.out('Erzgenerator Stufe ' + L + '/' + GENMAX + ' · alle ' + genInterval(L).toFixed(1) + ' s · Upgrade: ' + (L < GENMAX ? fmt(genCost(L)) + ' Münzen (/gen upgrade)' : 'max')); } });
@@ -271,7 +272,9 @@ function ahSell(price) { const s = held(); if (!s) { errMsg('Nimm den Gegenstand
 
 // ===================== Erzgenerator =====================
 const genInterval = L => Math.max(.6, 3.2 - L * .32);
-function genWeights(L) { return [[4, Math.max(30, 80 - L * 6)], [3, 10], [17, 6 + L], [18, 2 + L * 1.5], [19, Math.max(0, (L - 1) * 1.2)], [20, Math.max(0, (L - 2) * .6)], [31, L >= 4 ? 3 : 0]]; }
+function genWeights(L) { const w = [[4, Math.max(30, 80 - L * 6)], [3, 10], [17, 6 + L], [18, 2 + L * 1.5], [19, Math.max(0, (L - 1) * 1.2)], [20, Math.max(0, (L - 2) * .6)], [31, L >= 4 ? 3 : 0]];
+  // ab Stufe 6 Kupfer und Redstone, ab Stufe 9 Smaragd (wenn die Mods geladen sind)
+  if (ITKEY.kupfererz) w.push([ITKEY.kupfererz, L >= 6 ? 2 + (L - 6) * 1.2 : 0]); if (ITKEY.redstone_erz) w.push([ITKEY.redstone_erz, L >= 6 ? 1.5 + (L - 6) : 0]); if (ITKEY.smaragderz) w.push([ITKEY.smaragderz, L >= 9 ? 1 + (L - 9) * .8 : 0]); return w; }
 function genPick(L) { const w = genWeights(L); let t = w.reduce((a, b) => a + b[1], 0), r = Math.random() * t; for (const [id, v] of w) { if ((r -= v) < 0) return id; } return 4; }
 function genTick(dt) {
   if (NET.client) return;
@@ -293,17 +296,17 @@ function growTree(x, y, z, birch) {
 }
 function sapTick(dt) {
   if (NET.client) return;
-  for (const [k, t] of SAPS) { const nt = t - dt; SAPS.set(k, nt); if (nt > 0) continue; const [x, y, z] = k.split(',').map(Number); if (!chunks.has(ck(x >> 4, z >> 4))) continue; const id = getB(x, y, z); SAPS.delete(k); if (!growTree(x, y, z, id === 43)) SAPS.set(k, 30); }
+  for (const [k, t] of SAPS) { const nt = t - dt; SAPS.set(k, nt); if (nt > 0) continue; const [x, y, z] = k.split(',').map(Number); if (!chunks.has(ck(x >> 4, z >> 4))) continue; const id = getB(x, y, z); SAPS.delete(k); const gf = BD[id] && BD[id].grow; if (!(gf ? gf(x, y, z) : growTree(x, y, z, id === 43))) SAPS.set(k, gf && BD[id].growRetry || 30); }
 }
 
 // ===================== Skyblock-Insel =====================
-function placeIsland(ox, oz, owner) {
+function placeIsland(ox, oz, owner, tpl) {
   const Y = 40; const put = (x, y, z, id) => setB(ox + x, Y + y, oz + z, id);
   for (let x = 0; x < 6; x++) for (let z = 0; z < 6; z++) { if (x > 2 && z > 2) continue; for (let dy = -2; dy <= 0; dy++) put(x, dy, z, dy === 0 ? 1 : 2); }
   put(1, -3, 1, 21); growTree(ox + 4, Y + 1, oz + 1, false); put(0, 0, 5, 41);
   const g = GENS.get(pk(ox, Y, oz + 5)); if (g) g.o = owner;
   put(2, 0, 4, 5); put(2, 0, 5, 5);
-  EV.emit('islandCreated', { ox, oz, Y, owner });
+  EV.emit('islandCreated', { ox, oz, Y, owner, tpl: tpl || 'klassisch' });
   return [ox + 1.5, Y + 1, oz + 1.5];
 }
 function startCfg() { const B = window.Blockwelt || {}; return (B.pack ? B.pack.start : (B.cfg && B.cfg.start)) || null; }
