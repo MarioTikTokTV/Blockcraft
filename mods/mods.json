@@ -1,0 +1,34 @@
+{
+  "mods": [
+    "truhen.js",
+    "jei.js",
+    "questbook.js",
+    "moreblocks.js",
+    "farming.js",
+    "xp.js",
+    "ruestung.js",
+    "verzaubern.js",
+    "dorfbewohner.js",
+    "minimap.js",
+    "infohud.js",
+    "waypoints.js",
+    "veinminer.js",
+    "leafdecay.js",
+    "ultimine.js",
+    "zoom.js",
+    "sortinv.js",
+    "deathpoint.js",
+    "twerk.js"
+  ],
+  "packs": {
+    "exnihilo": {
+      "name": "Ex Nihilo – Aus dem Nichts",
+      "description": "Skyblock ohne Erzgenerator: Laub kompostieren, Erde sieben, Bruchstein zerhämmern, Erze aus Kies sieben. Mit Herausforderungsbuch (B).",
+      "world": "sky",
+      "mods": [
+        "exnihilo/exnihilo.js",
+        "exnihilo/quests.js"
+      ]
+    }
+  }
+}
