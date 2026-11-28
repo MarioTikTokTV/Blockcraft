@@ -18,6 +18,10 @@ Blockwelt.mod({ id: 'dorfbewohner', name: 'Dorfbewohner', version: '1.0', author
     schmied: { n: 'Schmied', ws: SMITH, col: [45, 45, 50], hat: null },
     bibliothekar: { n: 'Bibliothekar', ws: LECTERN, col: [175, 40, 40], hat: [175, 40, 40] }
   };
+  // Neue Berufe: Kartograf (Kartentisch) und Alchemist (Braustand)
+  const MAPT = ws(1342, 'kartentisch', 'Kartentisch', { top: (x, y) => (x < 3 || y < 3 || x > 28 || y > 28) ? pl(x, y) : [225 - h(x, y, 91) * 30, 215 - h(x, y, 92) * 30, 180], side: (x, y) => pl(x, y) }, ['PP', 'BB'], { P: 'papier', B: PL });
+  const BREW = ws(1343, 'braustand', 'Braustand', { top: (x, y) => { const r = Math.hypot(x - 15.5, y - 15.5); return r < 4 ? [200, 170, 60] : [110 + h(x, y, 93) * 20, 110, 110]; }, side: (x, y) => (y > 24) ? [110, 110, 110] : (Math.abs(x - 15.5) < 2 ? [230, 190, 70] : [95 + h(x, y, 94) * 15, 95, 100]) }, [' G ', 'SSS'], { G: ['glutstab', 'eisenbarren'], S: 'bruchstein' });
+  PROF.kartograf = { n: 'Kartograf', ws: MAPT, col: [235, 230, 205], hat: [180, 150, 90] }; PROF.alchemist = { n: 'Alchemist', ws: BREW, col: [120, 60, 150], hat: [90, 40, 120] };
   const WS = {}; for (const k in PROF) WS[PROF[k].ws] = k;
   const LV = ['Neuling', 'Lehrling', 'Geselle', 'Experte', 'Meister'], XPL = [0, 10, 70, 150, 250], TXP = [2, 5, 10, 15, 20];
   const S = 'smaragd';
@@ -35,6 +39,8 @@ Blockwelt.mod({ id: 'dorfbewohner', name: 'Dorfbewohner', version: '1.0', author
     schmied4: [[[[S, 14]], ench('diamantschwert', { schaerfe: 2 })], [[[S, 13]], ench('diamanthelm', { schutz: 2 })]], schmied5: [[[[S, 20]], ench('diamantspitzhacke', { effizienz: 3, haltbarkeit: 2 })], [[[S, 24]], ench('diamantbrustpanzer', { schutz: 3 })]],
     bibliothekar: [[[['papier', 24]], [S, 1]], [[[S, 9]], book(10)], [[[S, 6]], ['buecherregal', 1]]],
     bibliothekar2: [[[['buch', 4]], [S, 1]], [[[S, 1]], ['lapislazuli', 3]], [[[S, 12]], book(15)]], bibliothekar3: [[[[S, 1]], ['glas', 4]], [[[S, 18]], book(20)]],
+    kartograf: [[[['papier', 24]], [S, 1]], [[[S, 6]], ['dungeonkarte', 1]], [[[S, 2]], ['glas', 4]]], kartograf2: [[[['kompass', 1]], [S, 2]], [[[S, 10]], ['dungeonkarte', 1]]], kartograf3: [[[[S, 12]], ['anzeigetafel', 1]]], kartograf4: [[[[S, 15]], ['dungeonkarte', 2]]], kartograf5: [[[[S, 20]], ['gleiter', 1]]],
+    alchemist: [[[['kristallsplitter', 4]], [S, 1]], [[[S, 3]], ['heiltrank', 1]], [[[S, 2]], ['wasserflasche', 3]]], alchemist2: [[[['spinnenauge', 4]], [S, 1]], [[[S, 4]], ['nachtsichttrank', 1]]], alchemist3: [[[['glutstab', 2]], [S, 2]], [[[S, 5]], ['feuerschutztrank', 1]]], alchemist4: [[[[S, 6]], ['schnelligkeitstrank', 1]]], alchemist5: [[[[S, 8]], ['sprungtrank', 2]]],
     bibliothekar4: [[[[S, 25]], book(25)]], bibliothekar5: [[[[S, 30]], book(30)], [[[S, 20]], ['verzauberungstisch', 1]]]
   };
   function tradesFor(prof, lvl) { const L = T[prof + (lvl > 1 ? lvl : '')] || []; return L.map(([cost, out]) => { try { return { in: cost.map(([k, n]) => [api.item(k), n]), out: typeof out === 'function' ? out() : { id: api.item(out[0]), n: out[1] }, uses: 0, max: 12, xp: TXP[lvl - 1], lv: lvl }; } catch (e) { return null; } }).filter(Boolean); }
@@ -71,6 +77,7 @@ Blockwelt.mod({ id: 'dorfbewohner', name: 'Dorfbewohner', version: '1.0', author
     if (gui && gui.type === 'trade' && gui.key === m) { m.walking = false; m.timer = 1; m.tyaw = Math.atan2(player.p.x - m.p.x, player.p.z - m.p.z); }
   }
   // ---------- Spawn-Ei ----------
+  Blockwelt.dorf = { PROF, WS, spawn: (x, y, z, d) => spawnVillager(x, y, z, d) };
   function spawnVillager(x, y, z, data) { const m = new Mob('villager', x, y, z); m.vd = data || null; mobs.push(m); if (m.vd) dress(m); return m; }
   api.on('useItem', e => { const s = held(); if (!s || s.id !== EGG || !e.target || player.gm === 3) return; const t = e.target; const x = t.x + t.n[0] + .5, y = t.y + t.n[1], z = t.z + t.n[2] + .5; spawnVillager(x, y, z); if (player.gm !== 1) consumeHeld(); api.sound('villager', { x, y, z }, 1, 1); particles(x, y + 1, z, [.9, .9, .9], 12, .4, 2); save(); });
   // ---------- Handel ----------

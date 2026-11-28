@@ -118,7 +118,8 @@ const dayF = () => clamp(sunY() * 3 + .45, .1, 1) * (1 - .3 * WEATHER.k);
 function blockLight(x, y, z) { const r = lightRaw(x, y, z); if (r >= 0) return r & 15; let best = 0; for (const [k, s] of TORCHES.near(x - 16, z - 16, 32)) { const i = k.indexOf(','), j = k.lastIndexOf(','); const d = Math.abs(+k.slice(0, i) - x) + Math.abs(+k.slice(i + 1, j) - y) + Math.abs(+k.slice(j + 1) - z); if (d < s[1]) best = Math.max(best, s[0] * (1 - d / s[1])); } return Math.round(best * 15); }
 function skyLight(x, y, z) { const r = lightRaw(x, y, z); return Math.round((r >= 0 ? r >> 4 : skyL(x, y, z) * 15) * dayF()); }
 function lightAt(x, y, z) { return Math.max(blockLight(x, y, z), skyLight(x, y, z)); }
-function groundOK(x, y, z) { const b = getB(x, y - 1, z); return (b === 1 || b === 37) && !BD[getB(x, y, z)].solid && !BD[getB(x, y + 1, z)].solid && getB(x, y, z) !== 22; }
+function groundOK(x, y, z) { const b = getB(x, y - 1, z); if (!((b === 1 || b === 37) && !BD[getB(x, y, z)].solid && !BD[getB(x, y + 1, z)].solid && getB(x, y, z) !== 22)) return false;
+  if (WTYPE === 'sky') { let g = 0; for (let dx = -4; dx <= 4; dx++) for (let dz = -4; dz <= 4; dz++) { const t = getB(x + dx, y - 1, z + dz); if (t === 1 || t === 37) g++; } if (g < 81) return false; } /* Skyblock: Tiere nur auf einer Wiese ab 9×9 Gras */ return true; }
 function spawnAnimals(c) {
   if (Math.random() > .38 || mobs.filter(m => m.C.passive).length > 60) return; const ty = ['pig', 'cow', 'sheep', 'chicken'][Math.floor(Math.random() * 4)]; const n = 2 + Math.floor(Math.random() * 3); let placed = 0;
   for (let i = 0; i < n * 4 && placed < n; i++) { const x = c.cx * 16 + Math.floor(Math.random() * 16), z = c.cz * 16 + Math.floor(Math.random() * 16); const y = topAt(x, z) + 1; if (groundOK(x, y, z)) { mobs.push(new Mob(ty, x + .5, y, z + .5)); placed++; } }
@@ -524,7 +525,7 @@ function updateSky() {
   if (inWater(camera.position.x, camera.position.y, camera.position.z)) tmpC.setRGB(.08, .18, .45);
   scene.background = tmpC; UNI.fogColor.value.copy(tmpC); scene.fog.color.copy(tmpC);
   const far = RD * 16 - 2; const near = inWater(camera.position.x, camera.position.y, camera.position.z) ? 2 : far * .6; const ff = inWater(camera.position.x, camera.position.y, camera.position.z) ? 18 : far;
-  UNI.fogNear.value = near; UNI.fogFar.value = ff; scene.fog.near = near; scene.fog.far = ff;
+  const fm = window.FOGMUL || 1; UNI.fogNear.value = near * fm * fm; UNI.fogFar.value = ff * fm; scene.fog.near = near * fm * fm; scene.fog.far = ff * fm;
   amb.intensity = (.2 + .55 * df) * (1 - .3 * WEATHER.k); sunL.intensity = .55 * df * (1 - .6 * WEATHER.k); sunM.visible = moonM.visible = WEATHER.k < .7; stars.visible = WEATHER.k < .5;
   const c = camera.position; sunM.position.set(c.x + cx * 300, c.y + sy * 300, c.z + 40); sunM.lookAt(c); moonM.position.set(c.x - cx * 300, c.y - sy * 300, c.z - 40); moonM.lookAt(c);
   stars.position.copy(c); stars.material.opacity = clamp(-sy * 3, 0, 1);
@@ -568,7 +569,7 @@ addEventListener('keyup', e => { keys[e.code] = false; if (KB.is(e, 'spieler')) 
 addEventListener('blur', () => { for (const k in keys) keys[k] = false; lmb = rmb = false; });
 
 // ===================== Menü =====================
-function pause() { running = false; lmb = rmb = false; for (const k in keys) keys[k] = false; $('bPlay').textContent = 'Weiterspielen'; try { updPlaytime(true); } catch (e) { } $('menu').style.display = 'flex'; saveGame(); }
+function pause() { try { if (typeof snapThumb === 'function' && started) { snapThumb(); setTimeout(renderWorlds, 50); } } catch (e) { } running = false; lmb = rmb = false; for (const k in keys) keys[k] = false; $('bPlay').textContent = 'Weiterspielen'; try { updPlaytime(true); } catch (e) { } $('menu').style.display = 'flex'; saveGame(); }
 function play() { initAudio(); $('menu').style.display = 'none'; running = true; lockPointer(); }
 let started = false;
 $('bPlay').onclick = () => { if (!started) { started = true; } play(); };
