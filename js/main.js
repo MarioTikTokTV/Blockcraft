@@ -401,8 +401,10 @@ function updatePlayer(dt) {
   const len = Math.hypot(mx, mz) || 1; const tvx = (f.x * mz + r.x * mx) / len * sp, tvz = (f.z * mz + r.z * mx) / len * sp;
   const acc = Math.min(1, dt * (flying ? 8 : pl.onGround ? 14 : water ? 4 : 2.5)); pl.v.x += (tvx * (mx || mz ? 1 : 0) - pl.v.x) * acc; pl.v.z += (tvz * (mx || mz ? 1 : 0) - pl.v.z) * acc;
   if (flying) { const up = ctl && KB.down('springen') ? 1 : 0, dn = ctl && KB.down('schleichen') ? 1 : 0; pl.v.y += ((up - dn) * 8.5 - pl.v.y) * Math.min(1, dt * 10); pl.fallY = null; }
-  else if (water) { pl.v.y -= 9 * dt; pl.v.y *= .92; if (ctl && KB.down('springen')) pl.v.y = Math.min(pl.v.y + 26 * dt, 3.4); pl.fallY = null; }
+  else if (water) { pl.v.y -= 9 * dt; pl.v.y *= Math.pow(.92, dt * 60); if (ctl && KB.down('springen')) pl.v.y = Math.min(pl.v.y + 26 * dt, 3.4); pl.fallY = null; }
   else { pl.v.y -= 28 * (typeof gravAt === 'function' ? gravAt(pl.p.x) : 1) * dt; if (pl.v.y < -60) pl.v.y = -60; if (ctl && KB.down('springen') && pl.onGround) { pl.v.y = 8.6 - 14 * (typeof gravAt === 'function' ? gravAt(pl.p.x) : 1) * Math.min(dt, .05); /* gleiche Sprunghöhe bei jeder Bildrate */ pl.exh += pl.sprint ? .2 : .05; if (pl.sprint) { pl.v.x += f.x * 1.5; pl.v.z += f.z * 1.5; } } }
+  // An einer Kante aus Wasser/Lava herausklettern: Springen halten + gegen die Kante schwimmen (wie in Minecraft)
+  pl.wetT = water ? 0 : (pl.wetT ?? 9) + dt; if (!flying && ctl && KB.down('springen') && pl.hitWall && pl.wetT < .3 && !headW) { pl.v.y = Math.max(pl.v.y, 6.5); pl.fallY = null; }
   if (!flying && water !== pl.inWaterPrev && water && pl.v.y < -4) sfx('splash', null, .8); pl.inWaterPrev = water;
   const ox = pl.p.x, oz = pl.p.z;
   if (pl.gm === 3) { pl.p.addScaledVector(pl.v, dt); pl.onGround = false; if (pl.p.y < -5) pl.p.y = -5; if (pl.p.y > WH + 40) pl.p.y = WH + 40; }

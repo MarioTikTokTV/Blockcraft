@@ -100,7 +100,14 @@ function fluidUpdate(x, y, z) {
   const k = fall ? 1 : L + dec; if (k >= 8) return;
   for (const [dx, dz] of flowDirs(id, x, y, z)) { const tx = x + dx, tz = z + dz; if (getB(tx, y, tz) === id) continue; flowInto(id, tx, y, tz, k); }
 }
-EV.on('blockSet', e => { if (e.remote && NET.client) return; fSched(e.x, e.y, e.z); for (const [dx, dy, dz] of N6) fSched(e.x + dx, e.y + dy, e.z + dz); });
+function fSchedSoon(x, y, z, d) { const id = getB(x, y, z); if (!isFluid(id)) return; const k = pk(x, y, z), w = nowS() + Math.min(d, fDelay(id, x)); if (!FQ.has(k) || FQ.get(k) > w) FQ.set(k, w); }
+let mixing = false;
+EV.on('blockSet', e => { if (e.remote && NET.client) return;
+  // Wasser trifft Lava: sofort mischen (wie in Minecraft – nicht erst beim nächsten Fließ-Tick)
+  if (!mixing) { mixing = true; try { if (getB(e.x, e.y, e.z) === LAVA) lavaMix(e.x, e.y, e.z); for (const [dx, dy, dz] of N6) if (getB(e.x + dx, e.y + dy, e.z + dz) === LAVA) lavaMix(e.x + dx, e.y + dy, e.z + dz); } finally { mixing = false; } }
+  // Block abgebaut (Lücke) → angrenzende Flüssigkeit fließt gleich nach, statt erst den langen Lava-Takt abzuwarten
+  const soon = e.id === 0 && e.old && !isFluid(e.old);
+  fSched(e.x, e.y, e.z); for (const [dx, dy, dz] of N6) { if (soon) fSchedSoon(e.x + dx, e.y + dy, e.z + dz, .25); else fSched(e.x + dx, e.y + dy, e.z + dz); } });
 function fluidTick(dt) {
   fluidAnim(dt);
   if (NET.client || !FQ.size) return; const t = nowS(); let n = 0; const due = [];
