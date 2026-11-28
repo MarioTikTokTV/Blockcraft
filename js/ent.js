@@ -22,11 +22,47 @@ function noise(dst, t0, dur, vol, ft, fq, q, f1) {
 }
 const MATS = { stone: ['bandpass', 1500, 1.2], wood: ['bandpass', 650, 2], dirt: ['lowpass', 520, 1], grass: ['lowpass', 800, 1], sand: ['highpass', 1800, .7], gravel: ['bandpass', 1000, .8], glass: ['highpass', 3000, 1], wool: ['lowpass', 320, 1], snow: ['lowpass', 1400, .5] };
 function matSnd(d, t, mat, vol, dur) { const m = MATS[mat] || MATS.stone; noise(d, t, dur, vol, m[0], m[1] * (.85 + Math.random() * .3), m[2]); if (mat === 'wood') osc(d, 'triangle', 180 + Math.random() * 60, 120, t, dur * .8, vol * .4); if (mat === 'stone') noise(d, t, dur * .5, vol * .5, 'bandpass', 3000, 3); }
+// ---------- Stimm-Synthese für Tiere: Stimmbänder (Glottis) → Mund-/Nasenraum (Formanten) + Atem ----------
+let GLOT = null;
+function glottis() { if (GLOT && GLOT.ctx === AC) return GLOT.w; const n = 48, re = new Float32Array(n), im = new Float32Array(n); for (let k = 1; k < n; k++) im[k] = (k % 2 ? 1 : .85) / Math.pow(k, 1.15); GLOT = { ctx: AC, w: AC.createPeriodicWave(re, im) }; return GLOT.w; }
+function curve(pts, n = 64) { const a = new Float32Array(n); if (pts.length < 2) { a.fill(pts[0]); return a; } for (let i = 0; i < n; i++) { const x = i / (n - 1) * (pts.length - 1), j = Math.min(pts.length - 2, Math.floor(x)), f = x - j; a[i] = pts[j] + (pts[j + 1] - pts[j]) * (f * f * (3 - 2 * f)); } return a; }
+const rnd = (a, b) => a + Math.random() * (b - a);
+// o: dur, f0[], amp[], F: [[f…],[f…],…] Formantverläufe, G: Formant-Lautstärken, Q, breath, jit (Tonhöhen-Zittern), vib/trem [Hz, Tiefe], nasal
+function voice(d, t, o) {
+  const dur = o.dur, out = AC.createGain(); out.gain.value = 0; out.gain.setValueCurveAtTime(curve(o.amp.map(v => Math.max(v * (o.v || 1), .0001))), t, dur);
+  const src = AC.createGain(); src.gain.value = 1;
+  const os = AC.createOscillator(); os.setPeriodicWave(glottis()); os.frequency.setValueCurveAtTime(curve(o.f0), t, dur); os.connect(src);
+  const lfos = []; const lfo = (hz, depth, target) => { const l = AC.createOscillator(), g = AC.createGain(); l.frequency.value = hz; g.gain.value = depth; l.connect(g); g.connect(target); lfos.push(l); };
+  if (o.vib) lfo(o.vib[0], o.vib[1], os.frequency);
+  if (o.jit) { const j = AC.createBufferSource(); j.buffer = NOISE; j.loop = true; const jf = AC.createBiquadFilter(); jf.type = 'lowpass'; jf.frequency.value = 30; const jg = AC.createGain(); jg.gain.value = o.jit; j.connect(jf); jf.connect(jg); jg.connect(os.frequency); j.start(t, Math.random() * .5); j.stop(t + dur + .05); }
+  if (o.breath) { const b = AC.createBufferSource(); b.buffer = NOISE; b.loop = true; const bf = AC.createBiquadFilter(); bf.type = 'highpass'; bf.frequency.value = o.breathHp || 400; const bg = AC.createGain(); bg.gain.value = o.breath; b.connect(bf); bf.connect(bg); bg.connect(src); b.start(t, Math.random() * .5); b.stop(t + dur + .05); }
+  let tr = src; if (o.trem) { tr = AC.createGain(); tr.gain.value = 1 - o.trem[1] / 2; lfo(o.trem[0], o.trem[1] / 2, tr.gain); src.connect(tr); }
+  const G = o.G || [1, .7, .35, .15];
+  o.F.forEach((fs, i) => { const f = AC.createBiquadFilter(); f.type = 'bandpass'; f.frequency.setValueCurveAtTime(curve(fs), t, dur); f.Q.value = (o.Q && o.Q[i]) || [5, 7, 9, 10][i] || 8; const g = AC.createGain(); g.gain.value = G[i] * ((o.Q && o.Q[i]) || [5, 7, 9, 10][i] || 8) * .35; tr.connect(f); f.connect(g); g.connect(out); });
+  if (o.nasal) { const f = AC.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = 330; f.Q.value = 6; const g = AC.createGain(); g.gain.setValueCurveAtTime(curve(o.nasal.map(v => Math.max(v, .0001)), 32), t, dur); tr.connect(f); f.connect(g); g.connect(out); }
+  out.connect(d); os.start(t); os.stop(t + dur + .05); for (const l of lfos) { l.start(t); l.stop(t + dur + .05); }
+}
+const ANIMAL = {
+  // Kuh: tiefes, langes „Muuuh“ – beginnt nasal (m), öffnet sich zu „uh/oh“, fällt am Ende ab
+  cow(d, t, p) { const L = rnd(1.1, 1.8), b = rnd(88, 112) * p, k = rnd(.95, 1.08); voice(d, t, { v: 1, dur: L, f0: [b * .85, b * 1.08, b * 1.18, b * 1.12, b * 1.0, b * .8], amp: [0, .25, .85, 1, 1, .85, .45, 0], nasal: [1, .9, .3, .15, .15, .2, .4, .5], F: [[260 * k, 330 * k, 430 * k, 470 * k, 420 * k, 330 * k], [900 * k, 820 * k, 880 * k, 920 * k, 840 * k, 760 * k], [2300, 2350, 2450, 2400], [3300, 3300]], G: [1, .5, .1, .03], breath: .06, breathHp: 250, jit: b * .02, vib: [rnd(4, 6), b * .015] }); },
+  cowHurt(d, t, p) { const b = rnd(130, 150) * p; voice(d, t, { v: 0.9, dur: .55, f0: [b, b * 1.3, b * 1.1, b * .8], amp: [0, 1, .9, .5, 0], nasal: [.6, .2, .2, .3], F: [[400, 600, 560, 420], [1000, 1100, 1000], [2500], [3400]], breath: .2, jit: b * .04 }); },
+  // Schaf: zitterndes „Määäh“ – offenes ä, schnelles Meckern (Tremolo + Vibrato)
+  sheep(d, t, p) { const L = rnd(.6, 1.0), b = rnd(230, 290) * p, r = rnd(20, 27); voice(d, t, { v: 0.9, dur: L, f0: [b * .9, b * 1.08, b * 1.05, b, b * .92], amp: [0, .7, 1, .95, .8, .45, 0], nasal: [.9, .2, .1, .1, .2], F: [[450, 700, 760, 720, 600], [1500, 1750, 1800, 1700, 1600], [2600, 2700], [3600]], G: [1, .8, .35, .12], trem: [r, .75], vib: [r, b * .06], breath: .22, breathHp: 1200, jit: b * .03 }); },
+  sheepHurt(d, t, p) { const b = rnd(330, 380) * p; voice(d, t, { v: 0.85, dur: .4, f0: [b, b * 1.2, b * .95], amp: [0, 1, .7, 0], F: [[700, 800, 650], [1800, 1900, 1700], [2800], [3700]], trem: [28, .6], breath: .3, jit: b * .05 }); },
+  // Schwein: 2–4 kurze, nasale Grunzer mit viel „Schnauben“
+  pig(d, t, p) { const n = 2 + Math.floor(Math.random() * 3); let s = t; for (let i = 0; i < n; i++) { const L = rnd(.1, .2), b = rnd(85, 125) * p; voice(d, s, { v: 0.55, dur: L, f0: [b * 1.2, b * 1.35, b], amp: [0, 1, .8, 0], nasal: [.8, .6, .7, .5], F: [[350, 450, 380], [1050, 1200, 1000], [2300], [3200]], G: [1, .6, .25, .1], breath: .55, breathHp: 250, jit: b * .12 }); noise(d, s, L * .8, .12, 'lowpass', 700); s += L + rnd(.05, .14); } },
+  // Schwein verletzt: schrilles Quieken
+  pigHurt(d, t, p) { const b = rnd(700, 850) * p; voice(d, t, { v: 0.42, dur: rnd(.35, .5), f0: [b * .8, b * 1.25, b * 1.15, b * .9], amp: [0, 1, 1, .6, 0], F: [[900, 1100, 1000], [2100, 2400, 2200], [3300], [4200]], G: [1, .9, .5, .2], breath: .35, breathHp: 1500, jit: b * .04, vib: [9, b * .03] }); },
+  // Huhn: „bok bok … bagaak“ – kurze Gackerlaute, manchmal ein längeres ansteigendes Gackern
+  chicken(d, t, p) { const n = 2 + Math.floor(Math.random() * 4); let s = t; for (let i = 0; i < n; i++) { const L = rnd(.05, .085), b = rnd(380, 480) * p; voice(d, s, { v: 0.6, dur: L, f0: [b * 1.15, b, b * .85], amp: [0, 1, .5, 0], F: [[650, 750, 600], [1700, 1900, 1600], [2900], [3800]], G: [1, .8, .4, .15], breath: .25, breathHp: 1500, jit: b * .05 }); s += L + rnd(.06, .13); }
+    if (Math.random() < .45) { const b = rnd(420, 520) * p; voice(d, s + .05, { v: .6, dur: rnd(.28, .4), f0: [b, b * 1.45, b * 1.6, b * 1.3], amp: [0, .8, 1, .7, 0], F: [[700, 900, 950, 800], [1800, 2100, 2200, 1900], [3000], [3900]], G: [1, .85, .4, .15], breath: .3, breathHp: 1800, jit: b * .04 }); } },
+  chickenHurt(d, t, p) { const b = rnd(800, 950) * p; voice(d, t, { v: 0.5, dur: .28, f0: [b, b * 1.2, b * .8], amp: [0, 1, .6, 0], F: [[900, 1000, 800], [2200, 2400, 2000], [3200], [4100]], breath: .55, breathHp: 1500, jit: b * .08 }); }
+};
 const SFX = {
-  pig: (d, t, p) => { for (let i = 0; i < 2; i++) { const s = t + i * .17; osc(d, 'sawtooth', 200 * p, 120 * p, s, .14, .5, { f: ['bandpass', 750, 3] }); noise(d, s, .12, .18, 'bandpass', 500, 2); } },
-  cow: (d, t, p) => { osc(d, 'sawtooth', 125 * p, 92 * p, t, 1.1, .5, { a: .18, vib: [5, 4], f: ['lowpass', 650, 4] }); osc(d, 'sawtooth', 126 * p, 93 * p, t, 1.1, .3, { a: .18, f: ['bandpass', 320, 2] }); },
-  sheep: (d, t, p) => { osc(d, 'sawtooth', 340 * p, 300 * p, t, .65, .35, { a: .05, trem: [17, .45], f: ['bandpass', 1300, 2] }); osc(d, 'square', 170 * p, 150 * p, t, .65, .1, { trem: [17, .4], f: ['lowpass', 900] }); },
-  chicken: (d, t, p) => { for (let i = 0; i < 3; i++) { const s = t + i * .09 + Math.random() * .03; osc(d, 'square', 1150 * p, 760 * p, s, .06, .18, { f: ['bandpass', 1700, 3] }); } },
+  pig: (d, t, p) => ANIMAL.pig(d, t, p), pigHurt: (d, t, p) => ANIMAL.pigHurt(d, t, p),
+  cow: (d, t, p) => ANIMAL.cow(d, t, p), cowHurt: (d, t, p) => ANIMAL.cowHurt(d, t, p),
+  sheep: (d, t, p) => ANIMAL.sheep(d, t, p), sheepHurt: (d, t, p) => ANIMAL.sheepHurt(d, t, p),
+  chicken: (d, t, p) => ANIMAL.chicken(d, t, p), chickenHurt: (d, t, p) => ANIMAL.chickenHurt(d, t, p),
   zombie: (d, t, p) => { osc(d, 'sawtooth', 95 * p, 68 * p, t, 1.3, .45, { a: .25, vib: [3, 7], f: ['lowpass', 420, 6] }); osc(d, 'sawtooth', 99 * p, 71 * p, t, 1.3, .3, { a: .25, f: ['lowpass', 300] }); noise(d, t, 1.2, .1, 'lowpass', 500); },
   skeleton: (d, t, p) => { for (let i = 0; i < 7; i++) noise(d, t + i * .05 + Math.random() * .03, .025, .45, 'bandpass', 2600 * p, 4); },
   hurt: (d, t, p) => osc(d, 'square', 270 * p, 130 * p, t, .2, .35, { f: ['lowpass', 1200] }),
@@ -74,13 +110,13 @@ function part(par, w, h, d, m, x, y, z, anchor) { const piv = new THREE.Group();
 const P = 1 / 16;
 const PINK = [240, 160, 160], COWB = [90, 62, 40], WOOLC = [236, 236, 230], SHEEPF = [210, 190, 165], ZGREEN = [90, 140, 80], BONE = [200, 200, 196];
 const MOBT = {
-  pig: { hw: .45, h: .9, hp: 10, speed: 1.2, passive: true, snd: 'pig', drops: [[135, 1, 3]],
+  pig: { hw: .45, h: .9, hp: 10, speed: 1.2, passive: true, snd: 'pig', sndHurt: 'pigHurt', drops: [[135, 1, 3]],
     build() { const g = new THREE.Group(); const s = skin('pig', PINK); const body = part(g, 10 * P, 8 * P, 16 * P, mat(s), 0, 10 * P, 0);
       const head = part(g, 8 * P, 8 * P, 8 * P, mats(s, skin('pigF', PINK, c => eyes(c, 10, 5))), 0, 12 * P, 11 * P);
       part(head, 4 * P, 3 * P, 1.2 * P, mats(skin('pigS', [250, 175, 175]), skin('pigN', [250, 175, 175], c => { R(c, 6, 10, 6, 10, '#8a4a4a'); R(c, 20, 10, 6, 10, '#8a4a4a'); })), 0, -1 * P, 4.5 * P);
       const legs = [[-3, -5], [3, -5], [-3, 5], [3, 5]].map(([x, z]) => part(g, 4 * P, 6 * P, 4 * P, mat(skin('pigL', [215, 140, 140])), x * P, 6 * P, z * P, 't'));
       return { g, head, legs }; } },
-  cow: { hw: .45, h: 1.4, hp: 10, speed: 1.1, passive: true, snd: 'cow', drops: [[137, 1, 3], [133, 0, 2]],
+  cow: { hw: .45, h: 1.4, hp: 10, speed: 1.1, passive: true, snd: 'cow', sndHurt: 'cowHurt', drops: [[137, 1, 3], [133, 0, 2]],
     build() { const g = new THREE.Group(); const s = skin('cow', [235, 235, 230], c => { for (let i = 0; i < 5; i++) { c.fillStyle = rgb(COWB); const x = hsh(i, 1, 0, 300) * 26, y = hsh(i, 2, 0, 300) * 26; c.fillRect(x, y, 6 + hsh(i, 3, 0, 300) * 8, 5 + hsh(i, 4, 0, 300) * 6); } });
       part(g, 12 * P, 10 * P, 18 * P, mat(s), 0, 17 * P, 0);
       const head = part(g, 8 * P, 8 * P, 6 * P, mats(skin('cowH', COWB), skin('cowF', COWB, c => { R(c, 8, 0, 16, 14, '#e8e8e4'); eyes(c, 8, 5); })), 0, 20 * P, 12 * P);
@@ -88,12 +124,12 @@ const MOBT = {
       for (const x of [-5, 5]) part(head, 1.2 * P, 3 * P, 1.2 * P, mat(skin('horn', [230, 225, 205])), x * P, 5 * P, -1 * P);
       const legs = [[-4, -7], [4, -7], [-4, 7], [4, 7]].map(([x, z]) => part(g, 4 * P, 12 * P, 4 * P, mat(skin('cowL', [225, 225, 220], c => R(c, 0, 26, 32, 6, '#3a3a3a'))), x * P, 12 * P, z * P, 't'));
       return { g, head, legs }; } },
-  sheep: { hw: .45, h: 1.3, hp: 8, speed: 1.1, passive: true, snd: 'sheep', drops: [[30, 1, 1], [139, 1, 2]],
+  sheep: { hw: .45, h: 1.3, hp: 8, speed: 1.1, passive: true, snd: 'sheep', sndHurt: 'sheepHurt', drops: [[30, 1, 1], [139, 1, 2]],
     build() { const g = new THREE.Group(); const w = skin('wool', WOOLC); part(g, 11 * P, 9 * P, 17 * P, mat(w), 0, 16.5 * P, 0);
       const head = part(g, 6 * P, 6 * P, 8 * P, mats(w, skin('sheepF', WOOLC, c => { R(c, 5, 6, 22, 26, rgb(SHEEPF)); eyes(c, 10, 5, '#fff', '#222'); R(c, 13, 22, 6, 3, '#9a7a6a'); })), 0, 19 * P, 11 * P);
       const legs = [[-3, -6], [3, -6], [-3, 6], [3, 6]].map(([x, z]) => part(g, 4 * P, 12 * P, 4 * P, mat(skin('sheepL', SHEEPF, c => R(c, 0, 0, 32, 12, rgb(WOOLC)))), x * P, 12 * P, z * P, 't'));
       return { g, head, legs }; } },
-  chicken: { hw: .2, h: .7, hp: 4, speed: 1.0, passive: true, snd: 'chicken', drops: [[141, 1, 1], [132, 0, 2]],
+  chicken: { hw: .2, h: .7, hp: 4, speed: 1.0, passive: true, snd: 'chicken', sndHurt: 'chickenHurt', drops: [[141, 1, 1], [132, 0, 2]],
     build() { const g = new THREE.Group(); const w = skin('chick', [245, 245, 245]); part(g, 6 * P, 6 * P, 8 * P, mat(w), 0, 8 * P, 0);
       const head = part(g, 4 * P, 6 * P, 3 * P, mats(w, skin('chickF', [245, 245, 245], c => { R(c, 2, 8, 6, 6, '#111'); R(c, 24, 8, 6, 6, '#111'); })), 0, 13 * P, 5 * P);
       part(head, 4 * P, 2 * P, 2 * P, mat(skin('beak', [240, 180, 40])), 0, 0, 2.5 * P); part(head, 2 * P, 2 * P, 1.5 * P, mat(skin('watt', [210, 30, 30])), 0, -2 * P, 2 * P);
@@ -162,10 +198,10 @@ class Mob {
   }
   damage(n, from) {
     if (this.dead || this.hurt > .35) return; if (this.shielded) { this.hurt = .5; particles(this.p.x, this.p.y + this.h / 2, this.p.z, [1, .85, .4], 6, .5, 1); sfx('crystal', this.p, .5, 1.5); return; }
-    if (this.C.armor) n *= 1 - this.C.armor; this.hp -= n; this.hurt = .5; sfx(this.C.snd, this.p, .9, 1.35);
+    if (this.C.armor) n *= 1 - this.C.armor; this.hp -= n; this.hurt = .5; sfx(this.C.sndHurt || this.C.snd, this.p, .9, this.C.sndHurt ? 1 : 1.35);
     if (from && !this.C.noKnock) { const dx = this.p.x - from.x, dz = this.p.z - from.z, d = Math.hypot(dx, dz) || 1; this.v.x = dx / d * 7; this.v.z = dz / d * 7; this.v.y = 5.5; }
     if (this.C.passive) this.panic = 4; else this.aggro = true; if (this.C.onHurt) this.C.onHurt(this, from);
-    if (this.hp <= 0) { this.dead = .001; sfx(this.C.snd, this.p, 1, .7); }
+    if (this.hp <= 0) { this.dead = .001; sfx(this.C.sndHurt || this.C.snd, this.p, 1, this.C.sndHurt ? .82 : .7); }
   }
   remove() { scene.remove(this.g); mobs.splice(mobs.indexOf(this), 1); }
   update(dt) {

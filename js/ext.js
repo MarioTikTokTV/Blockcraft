@@ -207,7 +207,7 @@ function ecoOp(name, op, a = {}) {
       // Mitspieler erscheinen auf derselben Spawninsel wie der Host (eigene Insel nur mit /is neu)
       if (name !== LOCALKEY && (!isl || (!isl.own && !isl.shared))) { let h = ECO.islands[LOCALKEY]; if (!h) h = ECO.islands[LOCALKEY] = { o: [0, 0], spawn: player.spawn.slice() }; isl = ECO.islands[name] = { o: h.o, spawn: h.spawn, shared: myName() }; }
       if (!isl) isl = newIsland(name); return R(true, null, { tp: isl.spawn }); }
-    case 'isvisit': case 'isjoin': { if (WTYPE !== 'sky') return R(false, 'Das ist keine Skyblock-Welt'); const t = String(a.to || '').toLowerCase(); if (!t) return R(false, 'Wessen Insel? Beispiel: /is besuchen Anna');
+    case 'isvisit': case 'isjoin': { if (WTYPE !== 'sky') return R(false, 'Das ist keine Skyblock-Welt'); const t = String(a.to || '').toLowerCase(); if (!t) return R(false, 'Wessen Insel? Beispiel: /is besuchen Max');
       const key = t === myName().toLowerCase() ? LOCALKEY : Object.keys(ECO.islands).find(k => k.toLowerCase() === t); const isl = key && ECO.islands[key];
       if (!isl) return R(false, 'Keine Insel von „' + a.to + '“ gefunden');
       if (key === name || (ECO.islands[name] && ECO.islands[name].o + '' === isl.o + '')) return R(false, 'Das ist schon deine Insel');
@@ -306,7 +306,13 @@ function placeIsland(ox, oz, owner) {
   EV.emit('islandCreated', { ox, oz, Y, owner });
   return [ox + 1.5, Y + 1, oz + 1.5];
 }
-function giveStarter() { [[42, 1], [142, 5], [27, 4], [2, 6]].forEach(([i, n]) => giveItem(i, n)); }
+function startCfg() { const B = window.Blockwelt || {}; return (B.pack ? B.pack.start : (B.cfg && B.cfg.start)) || null; }
+function startItems(list) { for (const [k, n] of list || []) { let id = 0; try { id = itemArg(k); } catch (e) { } if (id) giveItem(id, n); } }
+// Startausrüstung: Skyblock je nach Modpack (mods.json → start / packs.<id>.start), sonst das kleine Standardpaket
+function giveStarter(kind) { const c = WTYPE === 'sky' ? startCfg() : null; if (!c) { [[42, 1], [142, 5], [27, 4], [2, 6]].forEach(([i, n]) => giveItem(i, n)); return; } startItems(kind === 'guest' ? (c.guest || c.inv) : c.inv); }
+// Start-Truhe auf jeder neuen Skyblock-Insel – nur wenn das Modpack eine vorsieht (Vanilla-Skyblock)
+EV.on('islandCreated', e => { const c = startCfg(); if (!c || !c.chest || !c.chest.length || !BD[64]) return; const x = e.ox, y = e.Y + 1, z = e.oz + 3; setB(x, y, z, 64);
+  setTimeout(() => { if (!window.Blockwelt || !Blockwelt.truhen || getB(x, y, z) !== 64) return; for (const [k, n] of c.chest) { let id = 0; try { id = itemArg(k); } catch (er) { } if (id) Blockwelt.truhen.add(x, y, z, id, n); } }, 0); });
 
 // ===================== Befehlsblock, Knopf, Druckplatte =====================
 function runCmdBlock(k) { const c = CMDB.get(k); if (!c || !c.cmd) return; const [x, y, z] = k.split(',').map(Number); let out = ''; const ok = runCommand(c.cmd, { src: 'cmd', pos: new V3(x + .5, y + .5, z + .5), out: t => { out = t; } }); c.out = out || (ok ? 'Ausgeführt' : 'Fehlgeschlagen'); if (RULES.commandBlockOutput && out && c.mode === 0) addChat('[Befehlsblock] ' + out, '#9a9a9a'); }

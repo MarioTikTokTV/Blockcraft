@@ -37,7 +37,130 @@
         "exnihilo/tiegel.js",
         "exnihilo/ausbau.js",
         "exnihilo/quests.js"
-      ]
+      ],
+      "start": {
+        "_info": "Ex Nihilo: keine Start-Truhe – alles kommt aus dem Nichts",
+        "inv": [
+          [
+            "eichensetzling",
+            1
+          ],
+          [
+            "gebratenes_huehnchen",
+            5
+          ],
+          [
+            "fackel",
+            4
+          ],
+          [
+            "erde",
+            6
+          ]
+        ],
+        "guest": [
+          [
+            "eichensetzling",
+            1
+          ],
+          [
+            "gebratenes_huehnchen",
+            5
+          ],
+          [
+            "fackel",
+            4
+          ],
+          [
+            "erde",
+            6
+          ]
+        ]
+      }
     }
+  },
+  "start": {
+    "_info": "Vanilla-Skyblock: Start-Truhe auf jeder neuen Insel (chest), Inventar beim Start (inv), Gäste auf der gemeinsamen Insel (guest)",
+    "chest": [
+      [
+        "lavaeimer",
+        1
+      ],
+      [
+        "wassereimer",
+        1
+      ],
+      [
+        "eimer",
+        1
+      ],
+      [
+        "zuckerrohr",
+        2
+      ],
+      [
+        "weizensamen",
+        4
+      ],
+      [
+        "karotte",
+        2
+      ],
+      [
+        "kartoffel",
+        2
+      ],
+      [
+        "knochenmehl",
+        6
+      ],
+      [
+        "eichensetzling",
+        2
+      ],
+      [
+        "birkensetzling",
+        1
+      ],
+      [
+        "apfel",
+        3
+      ],
+      [
+        "brot",
+        4
+      ],
+      [
+        "fackel",
+        8
+      ],
+      [
+        "erde",
+        6
+      ],
+      [
+        "faden",
+        2
+      ]
+    ],
+    "inv": [],
+    "guest": [
+      [
+        "brot",
+        3
+      ],
+      [
+        "eichensetzling",
+        1
+      ],
+      [
+        "fackel",
+        4
+      ],
+      [
+        "erde",
+        4
+      ]
+    ]
   }
 }

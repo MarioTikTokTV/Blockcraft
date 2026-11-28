@@ -45,12 +45,12 @@ const NET = {
       let name = String(m.name || 'Gast').replace(/[^\wäöüÄÖÜß-]/g, '').slice(0, 16) || 'Gast'; const taken = n => n.toLowerCase() === myName().toLowerCase() || Object.values(this.clients).some(x => x.name.toLowerCase() === n.toLowerCase());
       let base = name, i = 2; while (taken(name)) name = base + i++;
       this.clients[from] = { name, p: [player.spawn[0], player.spawn[1], player.spawn[2], 0, 0], gm: 0 };
-      this.sendTo(from, { t: 'welcome', name, seed: SEED, wtype: WTYPE, mods: [...MODS], meta: [...META], dayT, rules: RULES, diff: DIFF, cheats: this.guestCheats, host: myName(), spawn: player.spawn, acct: pubAcct(acctOf(name)), ver: NET_VER });
+      this.sendTo(from, { t: 'welcome', name, seed: SEED, wtype: WTYPE, pack: curPack(), mods: [...MODS], meta: [...META], dayT, rules: RULES, diff: DIFF, cheats: this.guestCheats, host: myName(), spawn: player.spawn, acct: pubAcct(acctOf(name)), ver: NET_VER });
       sysMsg(name + ' ist dem Server beigetreten.'); this.broadcast({ t: 'chat', line: name + ' ist dem Server beigetreten.', col: '#ffe27a' }, from); EV.emit('join', { name }); return;
     }
     if (!c) return;
     switch (m.t) {
-      case 'pos': if (Array.isArray(m.p) && m.p.length === 5 && m.p.every(Number.isFinite)) { c.p = m.p; c.gm = m.gm | 0; } break;
+      case 'pos': if (Array.isArray(m.p) && m.p.length === 5 && m.p.every(Number.isFinite)) { c.p = m.p; c.gm = m.gm | 0; c.h = IT[m.h] ? m.h : 0; c.s = m.s | 0; } break;
       case 'b': if (Array.isArray(m.l)) { const ok = [], back = []; for (const b of m.l.slice(0, 5000)) { if (Array.isArray(b) && b.length >= 5 && !EV.emit('netBlockCheck', { x: b[0], y: b[1], z: b[2], id: b[3], by: c.name })) { back.push([b[0], b[1], b[2], getB(b[0], b[1], b[2]), getM(b[0], b[1], b[2]) || 0]); continue; } this.applyBlock(b, c.name); ok.push(b); } if (ok.length) this.broadcast({ t: 'b', l: ok }, from); if (back.length) this.sendTo(from, { t: 'b', l: back }); } break;
       case 'chat': { const text = String(m.text || '').slice(0, 256); if (!EV.emit('chat', { text, from: c.name })) break; const line = m.raw ? text : '<' + c.name + '> ' + text; addChat(line); this.broadcast({ t: 'chat', line }); break; }
       case 'pm': { const text = String(m.text || '').slice(0, 256); if (String(m.to).toLowerCase() === myName().toLowerCase()) { addChat('[' + c.name + ' → dir] ' + text, '#f0c8ff'); break; } const id = this.idByName(m.to); if (id) this.sendTo(id, { t: 'chat', line: '[' + c.name + ' → dir] ' + text, col: '#f0c8ff' }); else this.sendTo(from, { t: 'chat', line: 'Spieler nicht online', col: '#ff8a7a' }); break; }
@@ -67,12 +67,13 @@ const NET = {
     switch (m.t) {
       case 'welcome': {
         if (m.ver !== NET_VER) { errMsg('Andere Spielversion als der Server'); }
+        if (typeof m.pack === 'string' && m.pack !== curPack()) { const pn = m.pack ? ((Blockwelt.packs[m.pack] || {}).name || m.pack) : 'Vanilla'; sysMsg('Der Server spielt mit „' + pn + '“ – dein Spiel wechselt das Modpack und verbindet sich neu …'); try { localStorage.setItem('bw-pack', JSON.stringify(m.pack)); localStorage.setItem('bw-autojoin', this.code || ''); } catch (e) { } this.leave(); setTimeout(() => location.reload(), 900); return; }
         NET.cheats = !!m.cheats; NET.acct = m.acct; NET.hostName = m.host;
         try { localStorage.setItem('bw-name', m.name); } catch (e) { }
         resetWorld(m.seed); WTYPE = m.wtype; extReset(); m.mods.forEach(([k, v]) => MODS.set(k, v)); m.meta.forEach(([k, v]) => META.set(k, v)); dayT = m.dayT; Object.assign(RULES, m.rules || {}); DIFF = m.diff ?? 2;
         player.spawn = m.spawn; player.p.set(...m.spawn); player.inv = Array(36).fill(null); player.hp = 20; player.food = 20; player.alive = true; player.gm = 0;
         prepareWorld(); updModeHud(); sysMsg('Verbunden mit dem Server von ' + m.host + '. Viel Spaß!'); showNetBadge();
-        if (WTYPE === 'sky') ecoDo('ishome').then(() => { giveStarter(); addChat('Du bist auf der gemeinsamen Spawninsel. Eine eigene Insel bekommst du mit /is neu – Teams und Chunk-Claims auf der Karte (M).', '#ffe27a'); }); else giveStarter();
+        if (WTYPE === 'sky') ecoDo('ishome').then(() => { giveStarter('guest'); addChat('Du bist auf der gemeinsamen Spawninsel. Eine eigene Insel bekommst du mit /is neu – Teams und Chunk-Claims auf der Karte (M).', '#ffe27a'); }); else giveStarter();
         if (this._welcome) this._welcome(); break;
       }
       case 'b': for (const b of m.l || []) this.applyBlock(b); break;
@@ -88,9 +89,9 @@ const NET = {
   tick(dt) {
     if (!this.active) return;
     this.bqT -= dt; if (this.bq.length && this.bqT <= 0) { this.bqT = .05; const l = this.bq.splice(0, 2000); if (this.host) this.broadcast({ t: 'b', l }); else this.send({ t: 'b', l }); }
-    this.posT -= dt; if (this.posT <= 0 && this.client) { this.posT = .1; this.send({ t: 'pos', p: [+player.p.x.toFixed(2), +player.p.y.toFixed(2), +player.p.z.toFixed(2), +player.yaw.toFixed(2), +player.pitch.toFixed(2)], gm: player.gm }); }
+    this.posT -= dt; if (this.posT <= 0 && this.client) { this.posT = .1; this.send({ t: 'pos', p: [+player.p.x.toFixed(2), +player.p.y.toFixed(2), +player.p.z.toFixed(2), +player.yaw.toFixed(2), +player.pitch.toFixed(2)], gm: player.gm, h: held() ? held().id : 0, s: SWINGN }); }
     if (this.host) {
-      this.plT -= dt; if (this.plT <= 0) { this.plT = .1; const l = { host: { n: myName(), p: [+player.p.x.toFixed(2), +player.p.y.toFixed(2), +player.p.z.toFixed(2), +player.yaw.toFixed(2), +player.pitch.toFixed(2)], gm: player.gm } }; for (const id in this.clients) l[id] = { n: this.clients[id].name, p: this.clients[id].p, gm: this.clients[id].gm }; this.players = l; this.broadcast({ t: 'pl', l }); }
+      this.plT -= dt; if (this.plT <= 0) { this.plT = .1; const l = { host: { n: myName(), p: [+player.p.x.toFixed(2), +player.p.y.toFixed(2), +player.p.z.toFixed(2), +player.yaw.toFixed(2), +player.pitch.toFixed(2)], gm: player.gm, h: held() ? held().id : 0, s: SWINGN } }; for (const id in this.clients) l[id] = { n: this.clients[id].name, p: this.clients[id].p, gm: this.clients[id].gm, h: this.clients[id].h || 0, s: this.clients[id].s || 0 }; this.players = l; this.broadcast({ t: 'pl', l }); }
       this.timeT -= dt; if (this.timeT <= 0) { this.timeT = 3; this.broadcast({ t: 'time', v: dayT, rain: WEATHER.rain }); }
     }
     updAvatars(dt);
@@ -133,6 +134,7 @@ class RoomTransport {
 // ---------- Andere Spieler darstellen ----------
 const avatars = {};
 function nameTag(n) { const c = document.createElement('canvas'); c.width = 256; c.height = 48; const g = c.getContext('2d'); g.fillStyle = 'rgba(0,0,0,.45)'; g.font = '600 28px Arial,sans-serif'; const w = g.measureText(n).width + 20; g.fillRect(128 - w / 2, 4, w, 40); g.fillStyle = '#fff'; g.textAlign = 'center'; g.fillText(n, 128, 34); const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: canvasTex(c), depthTest: false, transparent: true })); s.scale.set(2, .375, 1); s.renderOrder = 20; return s; }
+const AV_R = 0; // Index des rechten Arms im Avatar
 function makeAvatar(n) {
   let h = 0; for (const ch of n) h = (h * 31 + ch.charCodeAt(0)) | 0; const hue = Math.abs(h) % 360; const shirt = new THREE.Color().setHSL(hue / 360, .55, .5);
   const sh = [shirt.r * 255, shirt.g * 255, shirt.b * 255]; const g = new THREE.Group(); const skinC = [214, 162, 124];
@@ -151,6 +153,10 @@ function updAvatars(dt) {
     a.g.position.x += (tx - ox) * k; a.g.position.y += (ty - a.g.position.y) * k; a.g.position.z += (tz - oz) * k; a.g.rotation.y = pl.p[3] + Math.PI; a.head.rotation.x = -pl.p[4] * .6;
     const sp = Math.hypot(a.g.position.x - ox, a.g.position.z - oz) / Math.max(dt, .001); a.ph += sp * dt * 5; const sw = Math.sin(a.ph) * Math.min(.8, sp * .25);
     a.legs[0].rotation.x = sw; a.legs[1].rotation.x = -sw; a.arms[0].rotation.x = -sw; a.arms[1].rotation.x = sw; a.g.visible = pl.gm !== 3;
+    // Gegenstand in der rechten Hand + Schlag-Animation
+    if ((pl.h || 0) !== a.hid) { a.hid = pl.h || 0; if (a.hm) { a.arms[AV_R].remove(a.hm); a.hm = null; } if (a.hid && IT[a.hid]) { const it = IT[a.hid]; const blk = it.block && (BD[it.block].shape === 'cube' || it.block === 23); const hm = itemMesh(a.hid, blk ? .3 : .55); const w = new THREE.Group(); w.add(hm); if (blk) { w.position.set(0, -11 * P, -3 * P); hm.rotation.set(.3, .7, 0); } else { w.position.set(0, -10 * P, -2 * P); hm.rotation.set(0, Math.PI / 2, -.7); } a.arms[AV_R].add(w); a.hm = w; } }
+    if ((pl.s || 0) !== a.sn) { if (a.sn !== undefined) a.swT = .3; a.sn = pl.s || 0; }
+    if (a.swT > 0) { a.swT = Math.max(0, a.swT - dt); const k2 = Math.sin((1 - a.swT / .3) * Math.PI); a.arms[AV_R].rotation.x = -k2 * 1.6; a.arms[AV_R].rotation.z = k2 * .25; } else a.arms[AV_R].rotation.z = 0;
     { const d = a.g.position.distanceTo(player.p); const tag = a.g.children.find(c => c.isSprite); if (tag) { tag.material.fog = false; const k = Math.max(1, d / 14); tag.scale.set(2 * k, .375 * k, 1); tag.position.y = 2.25 + (k - 1) * .3; const dm = Math.round(d / 5) * 5; if (a.dm !== dm && d > 24) { a.dm = dm; if (!a.tagD) { a.tagD = nameTag(pl.n + ' · ' + dm + ' m'); a.tagD.material.fog = false; a.g.add(a.tagD); } else { const nt = nameTag(pl.n + ' · ' + dm + ' m'); if (a.tagD.material.map) a.tagD.material.map.dispose(); a.tagD.material.map = nt.material.map; a.tagD.material.needsUpdate = true; } } if (a.tagD) { a.tagD.visible = d > 24; tag.visible = d <= 24; a.tagD.scale.copy(tag.scale); a.tagD.position.y = tag.position.y; } } }
   }
   for (const id in avatars) if (!seen.has(id)) { scene.remove(avatars[id].g); delete avatars[id]; }

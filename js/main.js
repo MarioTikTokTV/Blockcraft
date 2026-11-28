@@ -44,13 +44,16 @@ const sunY = () => Math.sin(dayT * Math.PI * 2);
 function isDay() { return sunY() > .08; }
 
 // ===================== Speichern / Laden =====================
-const SKEY = 'blockwelt-save-1';
+// Mehrere Welten: jede Welt hat einen eigenen Speicherplatz; 'w1' nutzt den alten Schlüssel weiter
+let WID = (() => { try { return localStorage.getItem('bw-cur') || 'w1'; } catch (e) { return 'w1'; } })();
+const skeyOf = id => id === 'w1' ? 'blockwelt-save-1' : 'blockwelt-save-' + id;
+let WORLD_READY = false;
 function saveGame() {
-  if (NET.client) return;
-  try { const o = { seed: SEED, t: dayT, mods: [...MODS], meta: [...META], furn: [...FURN], spawn: player.spawn, p: [player.p.x, player.p.y, player.p.z, player.yaw, player.pitch], hp: player.hp, food: player.food, sat: player.sat, inv: player.inv, alive: player.alive, wtype: WTYPE, ext: extSave() };
-    localStorage.setItem(SKEY, JSON.stringify(o)); } catch (e) { }
+  if (NET.client || !WORLD_READY) return;
+  try { const o = { seed: SEED, t: dayT, mods: [...MODS], meta: [...META], furn: [...FURN], spawn: player.spawn, p: [player.p.x, player.p.y, player.p.z, player.yaw, player.pitch], hp: player.hp, food: player.food, sat: player.sat, inv: player.inv, alive: player.alive, wtype: WTYPE, pack: curPack(), ext: extSave() };
+    localStorage.setItem(skeyOf(WID), JSON.stringify(o)); if (typeof worldTouch === 'function') worldTouch(o); } catch (e) { if (typeof toast === 'function' && /quota/i.test(String(e && e.name + e.message))) toast('Speicher voll! Lösche alte Welten im Menü.'); }
 }
-function loadGame() { try { const s = localStorage.getItem(SKEY); return s ? JSON.parse(s) : null; } catch (e) { return null; } }
+function loadGame() { try { const s = localStorage.getItem(skeyOf(WID)); return s ? JSON.parse(s) : null; } catch (e) { return null; } }
 function resetWorld(seed) {
   for (const c of chunks.values()) { if (c.mesh) { scene.remove(c.mesh); c.mesh.geometry.dispose(); } if (c.wmesh) { scene.remove(c.wmesh); c.wmesh.geometry.dispose(); } }
   chunks.clear(); MODS.clear(); META.clear(); TORCHES.clear(); FURN.clear(); lastC = null;
@@ -282,11 +285,11 @@ function furnaceTick(dt) {
 }
 
 // ===================== Halten & Ansicht der Hand =====================
-const hand = new THREE.Group(); hand.position.set(.42, -.42, -.7); camera.add(hand); let swingT = 0;
+const hand = new THREE.Group(); hand.position.set(.42, -.42, -.7); camera.add(hand); let swingT = 0, SWINGN = 0, prevSwing = 0;
 const armMat = new THREE.MeshLambertMaterial({ color: 0xd6a27c, depthTest: false });
 function heldUpdate() {
   while (hand.children.length) hand.remove(hand.children[0]); const s = held();
-  let m; if (!s) { m = new THREE.Mesh(new THREE.BoxGeometry(.16, .16, .6), armMat); m.rotation.set(-.2, .1, 0); m.position.set(.05, -.05, .05); }
+  let m; if (!s) { m = new THREE.Group(); const a = new THREE.Mesh(new THREE.BoxGeometry(.15, .15, .62), armMat); a.position.set(0, 0, -.31); m.add(a); m.rotation.set(.2, .24, 0); }
   else { m = itemMesh(s.id, .34); const it = IT[s.id]; if (it.block && (BD[it.block].shape === 'cube' || it.block === 23)) { m.rotation.set(.15, .75, 0); m.position.set(0, .02, 0); } else { m.rotation.set(0, -.6, .15); m.position.set(.02, .08, 0); } }
   m.traverse(o => { if (o.material) { o.material = o.material.clone(); o.material.depthTest = false; } }); m.renderOrder = 10; hand.add(m);
 }
@@ -427,7 +430,7 @@ function updatePlayer(dt) {
   }
   $('water').style.display = headW ? 'block' : 'none';
   // Aktionen
-  attackCd -= dt; useCd -= dt; swingT = Math.max(0, swingT - dt);
+  attackCd -= dt; useCd -= dt; if (swingT > prevSwing + .001) SWINGN++; swingT = Math.max(0, swingT - dt); prevSwing = swingT;
   if (ctl && (locked || fallbackLook) && pl.gm !== 3) {
     updTarget();
     const s = held();
@@ -467,7 +470,9 @@ function updateCamera(dt) {
   camera.position.set(e.x, e.y + Math.abs(Math.sin(bobT * Math.PI)) * bob, e.z);
   camera.rotation.set(0, 0, 0); camera.rotation.order = 'YXZ'; camera.rotation.y = pl.yaw; camera.rotation.x = pl.pitch; camera.rotation.z = camKick * Math.sin(performance.now() / 40) * .6 + Math.sin(bobT * Math.PI) * bob * .3;
   const tf = FOV_OVERRIDE ? FOV_OVERRIDE : pl.sprint ? 80 : bowT > 0 ? 72 - Math.min(1, bowT) * 12 : 72; camera.fov += (tf - camera.fov) * Math.min(1, dt * 8); camera.updateProjectionMatrix();
-  const sw = swingT > 0 ? Math.sin((1 - swingT / .25) * Math.PI) : 0; hand.rotation.set(-sw * .9 - (eatT > 0 ? .4 + Math.sin(eatT * 25) * .1 : 0), sw * .3 + (bowT > 0 ? .6 : 0), 0); hand.position.set(.42 - sw * .1 - (bowT > 0 ? .2 : 0), -.42 - Math.abs(Math.sin(bobT * Math.PI)) * bob * 1.2 + (eatT > 0 ? .1 : 0), -.7 - sw * .1);
+  const sw = swingT > 0 ? Math.sin((1 - swingT / .25) * Math.PI) : 0;
+  if (!held() && eatT <= 0 && bowT <= 0) { /* leere Hand: Arm aus der Schulter unten rechts, Schlag schräg nach vorn zur Bildmitte */ const by = Math.abs(Math.sin(bobT * Math.PI)) * bob * 1.2; hand.rotation.set(sw * .22, sw * .28, -sw * .06); hand.position.set(.44 - sw * .09, -.43 - by + sw * .07, -.26 - sw * .14); }
+  else { hand.rotation.set(-sw * .9 - (eatT > 0 ? .4 + Math.sin(eatT * 25) * .1 : 0), sw * .3 + (bowT > 0 ? .6 : 0), 0); hand.position.set(.42 - sw * .1 - (bowT > 0 ? .2 : 0), -.42 - Math.abs(Math.sin(bobT * Math.PI)) * bob * 1.2 + (eatT > 0 ? .1 : 0), -.7 - sw * .1); }
   LST.x = e.x; LST.y = e.y; LST.z = e.z; LST.yaw = pl.yaw;
   { const r = lightRaw(Math.floor(e.x), Math.floor(e.y), Math.floor(e.z)); const br = r < 0 ? 1 : Math.max(.12, LCURVE[r >> 4], LCURVE[r & 15] * 1.1); hand.traverse(o => { if (o.material && o.material.color) { const ud = o.material.userData; if (!ud.base) ud.base = o.material.color.clone(); o.material.color.copy(ud.base).multiplyScalar(Math.min(1, br)); } }); }
 }
@@ -567,7 +572,8 @@ let started = false;
 $('bPlay').onclick = () => { if (!started) { started = true; } play(); };
 $('bNew').onclick = () => { $('nwPanel').hidden = !$('nwPanel').hidden; };
 $('nwType').onchange = () => { $('nwCheats').checked = $('nwType').value !== 'sky'; };
-$('bCreate').onclick = () => { if (loadGame() && !$('nwOk').checked) { $('nwWarn').hidden = false; return; } $('nwWarn').hidden = true; $('nwOk').checked = false; $('loading').style.display = 'flex'; setTimeout(() => { startWorld(null, { wtype: $('nwType').value, gm: +$('nwGm').value, cheats: $('nwCheats').checked }); saveGame(); $('loading').style.display = 'none'; $('nwPanel').hidden = true; started = true; play(); }, 30); };
+$('bCreate').onclick = () => { if (NET.active) NET.leave(); if (started && player.alive) saveGame(); const nwName = ($('nwName') && $('nwName').value.trim()) || ('Welt ' + (worldList().length + 1)); const nid = 'w' + Date.now().toString(36); worldAdd(nid, nwName); WID = nid; try { localStorage.setItem('bw-cur', nid); } catch (e) { }
+  const wantPack = $('nwPack') ? $('nwPack').value : curPack(); { try { localStorage.setItem('bw-pending-world', JSON.stringify({ wtype: $('nwType').value, gm: +$('nwGm').value, cheats: $('nwCheats').checked })); localStorage.setItem('bw-pack', JSON.stringify(wantPack)); } catch (e) { } $('loading').textContent = wantPack !== curPack() ? 'Modpack wird gewechselt …' : 'Neue Welt wird erzeugt …'; $('loading').style.display = 'flex'; location.reload(); return; } $('loading').style.display = 'flex'; setTimeout(() => { startWorld(null, { wtype: $('nwType').value, gm: +$('nwGm').value, cheats: $('nwCheats').checked }); saveGame(); $('loading').style.display = 'none'; $('nwPanel').hidden = true; if ($('nwName')) $('nwName').value = ''; renderWorlds(); started = true; play(); }, 30); };
 try { $('mpName').value = myName(); } catch (e) { }
 $('mpName').onchange = () => { const n = $('mpName').value.replace(/[^\wäöüÄÖÜß-]/g, '').slice(0, 16); if (n) try { localStorage.setItem('bw-name', n); } catch (e) { } };
 function mpStatus(t, bad) { $('mpStatus').textContent = t; $('mpStatus').style.color = bad ? '#ffb0a0' : '#d8f0c0'; }
@@ -610,10 +616,14 @@ function frame() {
   NET.tick(dt); updateChunks(); updateCamera(dt); camThird(dt); updateSky(); voidFx(dt); renderer.render(scene, camera);
 }
 addEventListener('beforeunload', saveGame); document.addEventListener('visibilitychange', () => { if (document.hidden) saveGame(); });
-function BW_BOOT() { const s = loadGame(); startWorld(s); if (s) $('bPlay').textContent = 'Weiterspielen'; $('loading').style.display = 'none'; frame(); joinFromLink(); }
+function curPack() { return (window.Blockwelt && Blockwelt.pack && Blockwelt.pack.id) || ''; }
+function BW_BOOT() { let pend = null; try { pend = JSON.parse(localStorage.getItem('bw-pending-world') || 'null'); localStorage.removeItem('bw-pending-world'); } catch (e) { }
+  if (pend) { startWorld(null, pend); WORLD_READY = true; saveGame(); $('bPlay').textContent = 'Spielen'; $('loading').style.display = 'none'; frame(); toast('Neue Welt mit ' + (curPack() ? Blockwelt.pack.name : 'Vanilla') + ' erstellt'); joinFromLink(); return; }
+  { const s0 = loadGame(); if (s0 && typeof s0.pack === 'string' && s0.pack !== curPack() && Blockwelt.packs && (s0.pack === '' || Blockwelt.packs[s0.pack]) && !sessionStorage.getItem('bw-packswitch')) { try { sessionStorage.setItem('bw-packswitch', '1'); localStorage.setItem('bw-pack', JSON.stringify(s0.pack)); } catch (e) { } location.reload(); return; } try { sessionStorage.removeItem('bw-packswitch'); } catch (e) { } }
+  const s = loadGame(); startWorld(s); WORLD_READY = true; if (s) $('bPlay').textContent = 'Weiterspielen'; $('loading').style.display = 'none'; frame(); joinFromLink(); }
 // Einladungslink geöffnet (…?join=CODE): direkt beitreten
 window.onClaude = onClaude;
-function joinFromLink() { let code = null; try { code = new URLSearchParams(location.search).get('join'); } catch (e) { } if (!code || !/^[A-Za-z0-9]{6}$/.test(code)) return;
+function joinFromLink() { let code = null; try { code = new URLSearchParams(location.search).get('join') || localStorage.getItem('bw-autojoin'); localStorage.removeItem('bw-autojoin'); } catch (e) { } if (!code || !/^[A-Za-z0-9]{6}$/.test(code)) return;
   try { history.replaceState(null, '', location.pathname); } catch (e) { }
   $('mpCode').value = code.toUpperCase(); const name = (() => { try { return localStorage.getItem('bw-name'); } catch (e) { return null; } })();
   const go = async () => { if (NET.active) NET.leave(); saveGame(); mpStatus('Verbinde mit der Welt deines Freundes …'); try { await NET.join(code, myName()); mpStatus('Verbunden!'); $('bLeave').hidden = false; started = true; play(); } catch (e) { NET.leave(); mpStatus(e.message + ' – prüfe, ob der Host noch online ist.', true); } };

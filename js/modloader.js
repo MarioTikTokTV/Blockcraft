@@ -70,7 +70,7 @@
   async function boot() {
     const off = store(OFF_KEY, []); let list = []; let cfg = {};
     try { const r = await fetch('mods/mods.json', { cache: 'no-store' }); if (r.ok) { cfg = await r.json(); list = (cfg.mods || []).slice(); } } catch (e) { }
-    const packs = cfg.packs || {}; let pk2 = store('bw-pack', ''); if (!packs[pk2]) pk2 = ''; BWAPI.pack = pk2 ? Object.assign({ id: pk2 }, packs[pk2]) : null; if (BWAPI.pack) list = list.concat(BWAPI.pack.mods || []);
+    BWAPI.cfg = cfg; const packs = BWAPI.packs = cfg.packs || {}; let pk2 = store('bw-pack', ''); if (!packs[pk2]) pk2 = ''; BWAPI.pack = pk2 ? Object.assign({ id: pk2 }, packs[pk2]) : null; if (BWAPI.pack) list = list.concat(BWAPI.pack.mods || []);
     renderPackSel(packs, pk2);
     for (const f of list) { BWAPI.files.push({ file: f, off: off.includes(f) }); if (off.includes(f)) continue; current = f; const ok = await loadScript('mods/' + f); if (!ok) BWAPI.files[BWAPI.files.length - 1].missing = true; }
     for (const m of store(LOCAL_KEY, [])) { BWAPI.files.push({ file: 'local:' + m.name, local: true, off: off.includes('local:' + m.name) }); if (!off.includes('local:' + m.name)) await runLocal(m); }
@@ -82,6 +82,7 @@
     const d = document.getElementById('packDesc'); if (d) d.textContent = cur ? packs[cur].description || '' : '';
     sel.onchange = () => { save('bw-pack', sel.value); document.getElementById('modHint').hidden = false; if (d) d.textContent = sel.value ? packs[sel.value].description || '' : ''; };
     if (cur && packs[cur].world === 'sky') { const t = document.getElementById('nwType'); if (t) { t.value = 'sky'; document.getElementById('nwCheats').checked = false; } }
+    const nw = document.getElementById('nwPack'); if (nw) { nw.textContent = ''; const v0 = document.createElement('option'); v0.value = ''; v0.textContent = 'Vanilla (ohne Modpack)'; nw.appendChild(v0); for (const k in packs) { const o = document.createElement('option'); o.value = k; o.textContent = packs[k].name; nw.appendChild(o); } nw.value = cur; nw.onchange = () => { const p = packs[nw.value]; if (p && p.world === 'sky') document.getElementById('nwType').value = 'sky'; }; }
     const sub = document.querySelector('#menu .sub'); if (sub && cur) sub.textContent = 'Modpack: ' + packs[cur].name;
   }
   function renderModsPanel() {

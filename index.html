@@ -114,11 +114,14 @@ h1{font-size:clamp(44px,8vw,76px);line-height:1;margin:0 0 4px;color:#fff;text-s
       <button class="btn go" id="bPlay">Spielen</button>
       <button class="btn" id="bNew">Neue Welt erzeugen …</button>
       <button class="btn" id="bSet">⚙ Einstellungen &amp; Tasten  ( . )</button>
+      <div id="worldList"></div>
       <div id="nwPanel" hidden style="background:rgba(0,0,0,.25);padding:8px 12px">
+        <div class="row"><label for="nwName">Name</label><input id="nwName" class="tin dark" maxlength="40" placeholder="z. B. Skyblock mit Freunden"></div>
+        <div class="row"><label for="nwPack">Modpack</label><select id="nwPack" class="tin dark"></select></div>
         <div class="row"><label for="nwType">Welttyp</label><select id="nwType" class="tin dark"><option value="normal">Normale Welt</option><option value="sky">Skyblock (Insel im Himmel)</option></select></div>
         <div class="row"><label for="nwGm">Spielmodus</label><select id="nwGm" class="tin dark"><option value="0">Überleben</option><option value="1">Kreativ</option><option value="2">Abenteuer</option><option value="3">Zuschauer</option></select></div>
         <label class="chk"><input type="checkbox" id="nwCheats" checked> Cheats erlauben (/give, /gamemode …)</label>
-        <p id="nwWarn" class="hint" hidden style="color:#ffcfa0">Deine aktuelle Welt wird ersetzt. <label class="chk" style="display:inline-flex"><input type="checkbox" id="nwOk"> Ja, ersetzen</label></p>
+        <p id="nwWarn" class="hint" hidden style="display:none">Deine aktuelle Welt wird ersetzt. <label class="chk" style="display:inline-flex"><input type="checkbox" id="nwOk"> Ja, ersetzen</label></p>
         <button class="btn go" id="bCreate">Welt erstellen</button>
       </div>
       <div class="row"><label for="sRd">Sichtweite</label><input id="sRd" type="range" min="2" max="8" value="4"><output id="oRd">4</output></div>
@@ -162,16 +165,17 @@ h1{font-size:clamp(44px,8vw,76px);line-height:1;margin:0 0 4px;color:#fff;text-s
 <div id="gui" class="ov" style="display:none;background:rgba(0,0,0,.45)"></div>
 <div id="cur"></div><div id="tip"></div>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
-<script>window.BW_V='1795899461';addEventListener('DOMContentLoaded',()=>{const e=document.getElementById('bwVer');if(e)e.textContent='Version 28.11. 21:57'})</script>
-<script src="js/tex.js?v=1795899461"></script>
-<script src="js/world.js?v=1795899461"></script>
-<script src="js/ent.js?v=1795899461"></script>
-<script src="js/ext.js?v=1795899461"></script>
-<script src="js/net.js?v=1795899461"></script>
-<script src="js/main.js?v=1795899461"></script>
-<script src="js/keys.js?v=1795899461"></script>
-<script src="js/mobile.js?v=1795899461"></script>
-<script src="js/fluids.js?v=1795899461"></script>
-<script src="js/dims.js?v=1795899461"></script>
-<script src="js/modloader.js?v=1795899461"></script>
+<script>window.BW_V='1795901099';addEventListener('DOMContentLoaded',()=>{const e=document.getElementById('bwVer');if(e)e.textContent='Version 28.11. 22:24'})</script>
+<script src="js/tex.js?v=1795901099"></script>
+<script src="js/world.js?v=1795901099"></script>
+<script src="js/ent.js?v=1795901099"></script>
+<script src="js/ext.js?v=1795901099"></script>
+<script src="js/net.js?v=1795901099"></script>
+<script src="js/main.js?v=1795901099"></script>
+<script src="js/keys.js?v=1795901099"></script>
+<script src="js/worlds.js?v=1795901099"></script>
+<script src="js/mobile.js?v=1795901099"></script>
+<script src="js/fluids.js?v=1795901099"></script>
+<script src="js/dims.js?v=1795901099"></script>
+<script src="js/modloader.js?v=1795901099"></script>
 </body></html>
