@@ -469,9 +469,9 @@ function tileAvgIcon(id) { if (iconAvg[id]) return iconAvg[id]; const c = IT[id]
 let bobT = 0;
 function updateCamera(dt) {
   const pl = player; const e = eye(); const hv = Math.hypot(pl.v.x, pl.v.z); if (pl.onGround) bobT += hv * dt * 1.6;
-  const bob = Math.min(hv / 5, 1) * .045; camKick = Math.max(0, camKick - dt);
+  const bob = Math.min(hv / 5, 1) * .045 * (window.BW_SHAKE ?? 1); camKick = Math.max(0, camKick - dt);
   camera.position.set(e.x, e.y + Math.abs(Math.sin(bobT * Math.PI)) * bob, e.z);
-  camera.rotation.set(0, 0, 0); camera.rotation.order = 'YXZ'; camera.rotation.y = pl.yaw; camera.rotation.x = pl.pitch; camera.rotation.z = camKick * Math.sin(performance.now() / 40) * .6 + Math.sin(bobT * Math.PI) * bob * .3;
+  camera.rotation.set(0, 0, 0); camera.rotation.order = 'YXZ'; camera.rotation.y = pl.yaw; camera.rotation.x = pl.pitch; camera.rotation.z = camKick * (window.BW_SHAKE ?? 1) * Math.sin(performance.now() / 40) * .6 + Math.sin(bobT * Math.PI) * bob * .3;
   const tf = FOV_OVERRIDE ? FOV_OVERRIDE : pl.sprint ? 80 : bowT > 0 ? 72 - Math.min(1, bowT) * 12 : 72; camera.fov += (tf - camera.fov) * Math.min(1, dt * 8); camera.updateProjectionMatrix();
   const sw = swingT > 0 ? Math.sin((1 - swingT / .25) * Math.PI) : 0;
   if (!held() && eatT <= 0 && bowT <= 0) { /* leere Hand: Arm aus der Schulter unten rechts, Schlag schräg nach vorn zur Bildmitte */ const by = Math.abs(Math.sin(bobT * Math.PI)) * bob * 1.2; hand.rotation.set(sw * .22, sw * .28, -sw * .06); hand.position.set(.44 - sw * .09, -.43 - by + sw * .07, -.26 - sw * .14); }

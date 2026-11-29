@@ -135,5 +135,8 @@ Das Modpack **Ex Nihilo** liegt in `mods/exnihilo/`, Anleitung: [EXNIHILO.md](EX
 `moreblocks.js` ist zugleich das beste Beispiel für eigene Inhalts-Mods.
 
 
+## Komfort (`js/komfort.js`)
+Einstellungen → Reiter **Komfort**: Grafikstufe, FPS-Limit, Kamerawackeln, Schriftgröße/-art, Farbsehen-Filter (Protanopie, Deuteranopie, Tritanopie, Kontrast), Untertitel für Geräusche, generative Musik (je nach Tag, Nacht, Höhle, Nether, End, Bosskampf), eigene Tondateien und Musik (IndexedDB), Gamepad, Auto-Springen, Handy-Knopfgröße und Linkshänder-Modus, Tutorial. Mods lesen die Werte über `window.BW_OPT`.
+
 ## Tasten
 `api.keybind(code, fn, beschreibung)` meldet eine Taste an – sie erscheint automatisch im Einstellungsmenü (Taste `.`) und kann dort umgelegt werden. Für gehaltene Tasten: `api.key.add(id, beschriftung, standardCode)` und dann `api.key.down(id)` bzw. `api.key.is(event, id)`.
