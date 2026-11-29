@@ -123,6 +123,9 @@ Neue Ereignisse: `obsidian {x,y,z}`, `dimension {k}`, `exn:crucible {type}`.
 | `deathpoint.js` | Todesort merken, zurückteleportieren | `/back` |
 | `twerk.js` | Schleichen antippen neben Setzlingen lässt sie schneller wachsen (Radius 5) | Umschalt mehrmals |
 | `moreblocks.js` | Marmor, Leuchtstein (Licht!), Kistenholz, moosiger Bruchstein | – |
+| `dungeons.js` | Moosgruft, Versunkener Turm, Glutschmiede (Nether), Splitterabtei (End): Fallen, Runenrätsel, Spawner, Wächter mit Schlüssel, Schutz bis zum Sieg, Reset nach 3 Tagen, Dungeonkarte, Elite-Gegner. Eigene Dungeons: `Blockwelt.dungeon.rooms({...})` oder `.register(def)` | Dungeonkarte benutzen |
+| `fortschritt.js` | Fähigkeitenbaum (Bergbau, Kampf, Wildnis, Handwerk), Glutstahl-/Leeren-/Sternen-Ausrüstung mit Setboni, Schild, Armbrust, Wurfspeer, Braustand & 8 Tränke, neue Verzauberungen | L, `/faehigkeiten`, `/wirkung` |
+| `begleiter.js` | Fuchs, Steinwächter, Wolkenrochen, Lichtfalter – Rufzeichen benutzen zum Rufen/Wegschicken | Rechtsklick mit Rufzeichen |
 
 Das Modpack **Ex Nihilo** liegt in `mods/exnihilo/`, Anleitung: [EXNIHILO.md](EXNIHILO.md).
 

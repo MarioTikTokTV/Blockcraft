@@ -398,12 +398,12 @@ function updatePlayer(dt) {
   pl.sneak = ctl && !flying && KB.down('schleichen');
   if (mz <= 0 || (pl.food <= 6 && pl.gm === 0) || pl.sneak) pl.sprint = false;
   const water = inWater(pl.p.x, pl.p.y + .4, pl.p.z), headW = inWater(pl.p.x, pl.p.y + 1.62, pl.p.z) && pl.gm !== 3;
-  let sp = flying ? (pl.sprint ? 21 : 10.9) * (pl.gm === 3 ? 1.25 : 1) : pl.sneak ? 1.4 : pl.sprint ? 5.7 : 4.3; if (!flying) { if (eatT > 0 || bowT > 0) sp *= .35; if (water) sp *= .55; }
+  let sp = flying ? (pl.sprint ? 21 : 10.9) * (pl.gm === 3 ? 1.25 : 1) : pl.sneak ? 1.4 : pl.sprint ? 5.7 : 4.3; if (!flying) { if (eatT > 0 || bowT > 0) sp *= .35; if (water) sp *= .55; sp *= pl.spMul || 1; }
   const len = Math.hypot(mx, mz) || 1; const tvx = (f.x * mz + r.x * mx) / len * sp, tvz = (f.z * mz + r.z * mx) / len * sp;
   const acc = Math.min(1, dt * (flying ? 8 : pl.onGround ? 14 : water ? 4 : 2.5)); pl.v.x += (tvx * (mx || mz ? 1 : 0) - pl.v.x) * acc; pl.v.z += (tvz * (mx || mz ? 1 : 0) - pl.v.z) * acc;
   if (flying) { const up = ctl && KB.down('springen') ? 1 : 0, dn = ctl && KB.down('schleichen') ? 1 : 0; pl.v.y += ((up - dn) * 8.5 - pl.v.y) * Math.min(1, dt * 10); pl.fallY = null; }
   else if (water) { pl.v.y -= 9 * dt; pl.v.y *= Math.pow(.92, dt * 60); if (ctl && KB.down('springen')) pl.v.y = Math.min(pl.v.y + 26 * dt, 3.4); pl.fallY = null; }
-  else { pl.v.y -= 28 * (typeof gravAt === 'function' ? gravAt(pl.p.x) : 1) * dt; if (pl.v.y < -60) pl.v.y = -60; if (ctl && KB.down('springen') && pl.onGround) { pl.v.y = 8.6 - 14 * (typeof gravAt === 'function' ? gravAt(pl.p.x) : 1) * Math.min(dt, .05); /* gleiche Sprunghöhe bei jeder Bildrate */ pl.exh += pl.sprint ? .2 : .05; if (pl.sprint) { pl.v.x += f.x * 1.5; pl.v.z += f.z * 1.5; } } }
+  else { pl.v.y -= 28 * (typeof gravAt === 'function' ? gravAt(pl.p.x) : 1) * dt; if (pl.v.y < -60) pl.v.y = -60; if (ctl && KB.down('springen') && pl.onGround) { pl.v.y = 8.6 * (pl.jumpMul || 1) - 14 * (typeof gravAt === 'function' ? gravAt(pl.p.x) : 1) * Math.min(dt, .05); /* gleiche Sprunghöhe bei jeder Bildrate */ pl.exh += pl.sprint ? .2 : .05; if (pl.sprint) { pl.v.x += f.x * 1.5; pl.v.z += f.z * 1.5; } } }
   // An einer Kante aus Wasser/Lava herausklettern: Springen halten + gegen die Kante schwimmen (wie in Minecraft)
   pl.wetT = water ? 0 : (pl.wetT ?? 9) + dt; if (!flying && ctl && KB.down('springen') && pl.hitWall && pl.wetT < .3 && !headW) { pl.v.y = Math.max(pl.v.y, 6.5); pl.fallY = null; }
   if (!flying && water !== pl.inWaterPrev && water && pl.v.y < -4) sfx('splash', null, .8); pl.inWaterPrev = water;
@@ -454,7 +454,7 @@ function updatePlayer(dt) {
       else if (it && it.food && pl.gm !== 1 && !(target && BD[target.id].use && !pl.sneak && eatT === 0) && !(it.plantOn && target && eatT === 0 && it.plantOn(target))) {
         if (pl.food >= 20) { if (eatT === 0 && useCd <= 0) { toast('Du bist satt – deine Hungerleiste ist voll'); useCd = 1.5; } }
         else { eatT += dt; if (Math.floor(eatT / .22) !== Math.floor((eatT - dt) / .22)) { sfx('eat', null, .7); const e = eye().addScaledVector(fwd(), .5); particles(e.x, e.y - .2, e.z, tileAvgIcon(s.id), 3, .1, 1.5); }
-          if (eatT >= 1.6) { eatT = 0; pl.food = Math.min(20, pl.food + it.food); pl.sat = Math.min(pl.food, pl.sat + it.sat); consumeHeld(); sfx('burp', null, .6); updStats(); toast(it.bad ? 'Bäh, verrottet …' : 'Lecker! +' + it.food + ' Hunger'); } }
+          if (eatT >= 1.6) { eatT = 0; pl.food = Math.min(20, pl.food + it.food); pl.sat = Math.min(pl.food, pl.sat + it.sat); consumeHeld(); sfx('burp', null, .6); EV.emit('ate', { it }); updStats(); toast(it.bad ? 'Bäh, verrottet …' : 'Lecker! +' + it.food + ' Hunger'); } }
       } else if (it && it.bow) bowT += dt;
       else if (useCd <= 0) { useCd = .22; if (!interact()) { if (!place()) EV.emit('useItem', { id: s ? s.id : 0, target }); } else { useCd = .35; rmbHeldUse = true; } }
     } else { if (bowT > 0) shootBow(); eatT = 0; }

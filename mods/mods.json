@@ -31,7 +31,9 @@
     "bosse.js",
     "abenteuer.js",
     "skyblock.js",
-    "himmel.js"
+    "himmel.js",
+    "fortschritt.js",
+    "begleiter.js"
   ],
   "packs": {
     "exnihilo": {
