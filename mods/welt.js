@@ -76,5 +76,11 @@ Blockwelt.mod({ id: 'welt', name: 'Welt-Ergänzungen', version: '1.0', author: '
     { id: 'we_dattel', t: 'Oase', d: 'Finde eine Oase in der Wüste und ernte Datteln von den Palmen.', have: [['datteln', 3]], r: [['@', 100]] },
     { id: 'we_ziegel', t: 'Wüstenbaumeister', d: 'Stelle 16 Sandsteinziegel her.', have: [['sandsteinziegel', 16]], r: [['@', 80]] },
     { id: 'we_laser', t: 'Gebündeltes Licht', d: 'Baue einen Kristall-Laser, zwei Spiegel und einen Lichtsensor.', have: [['kristalllaser', 1], ['spiegel', 2], ['lichtsensor', 1]], r: [['@', 250]] } ], { section: 'Welt', world: 'normal', icon: 'datteln' }); }
+  // Schwerkraft: Sand, Kies & Co. fallen nach, sobald darunter Platz ist (ohne Drop)
+  const FALLS = id => id === 5 || id === 6 || !!(BD[id] && BD[id].fall);
+  const free = (x, y, z) => { const b = getB(x, y, z); return y >= 0 && (!b || (BD[b] && (BD[b].shape === 'water' || BD[b].replace))); };
+  const FQ = new Map(); const fq = (x, y, z) => { if (FALLS(getB(x, y, z)) && free(x, y - 1, z)) { const k = x + ',' + y + ',' + z; if (!FQ.has(k)) FQ.set(k, [x, y, z, .05]); } };
+  api.on('blockSet', e => { if (e.remote) return; if (!FALLS(e.id) || e.id === e.old) fq(e.x, e.y + 1, e.z); if (FALLS(e.id)) fq(e.x, e.y, e.z); });
+  api.on('tick', dt => { if (!FQ.size) return; for (const [k, q] of [...FQ]) { q[3] -= dt; if (q[3] > 0) continue; FQ.delete(k); const [x, y, z] = q, id = getB(x, y, z); if (!FALLS(id) || !free(x, y - 1, z)) continue; const m = META.get(pk(x, y, z)); setB(x, y, z, 0); setB(x, y - 1, z, id, m); } });
   Blockwelt.welt = { avalanche, season };
 });
