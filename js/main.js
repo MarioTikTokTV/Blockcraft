@@ -551,7 +551,7 @@ addEventListener('keydown', e => {
   if (chatOpen) return;
   if (KB.is(e, 'inventar')) { if (gui) closeGui(); else if (player.alive && player.gm !== 3) openGui('inv'); return; }
   if (e.code === 'Escape') { if (gui) closeGui(); else if (fallbackLook) pause(); return; }
-  if (gui) return;
+  if (gui) { EV.emit('guiKey', { code: e.code, key: e.key, shift: e.shiftKey, ctrl: e.ctrlKey, gui }); return; }
   if (!EV.emit('key', { code: e.code, key: e.key, shift: e.shiftKey, ctrl: e.ctrlKey })) return;
   if (KB.is(e, 'chat') || e.code === 'Enter') { e.preventDefault(); openChat(''); return; }
   if (e.key === '/' || KB.is(e, 'befehl')) { e.preventDefault(); openChat('/'); return; }

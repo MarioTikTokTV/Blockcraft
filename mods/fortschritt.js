@@ -6,7 +6,7 @@ Blockwelt.mod({ id: 'fortschritt', name: 'Fortschritt', version: '1.0', author: 
   // ======================= Fähigkeitenbaum =======================
   const TREES = [
     ['bergbau', 'Bergbau', '#c9a24a', [['tempo', 'Flinke Hacke', '+12 % Abbautempo je Stufe'], ['erzader', 'Erzader', '12 % Chance je Stufe auf doppelte Erzausbeute'], ['grubenlicht', 'Grubenlicht', 'Unter Tage siehst du je Stufe heller'], ['erzsinn', 'Erzsinn', 'Spürt Erze durch die Wände: alle 30 s (−5 s je Stufe) leuchten Erze in der Nähe kurz auf']]],
-    ['kampf', 'Kampf', '#d0564a', [['klinge', 'Scharfe Klinge', '+10 % Nahkampfschaden je Stufe'], ['panzer', 'Eiserne Haut', '−6 % Schaden durch Gegner je Stufe'], ['aderlass', 'Aderlass', '8 % Chance je Stufe, bei einem Treffer 1 Herz zu heilen'], ['konter', 'Konter', 'Nach einem Schildblock: nächster Schlag +30 % je Stufe; Ausweichrolle (doppelt Schleichen) je Stufe öfter']]],
+    ['kampf', 'Kampf', '#d0564a', [['klinge', 'Scharfe Klinge', '+10 % Nahkampfschaden je Stufe'], ['panzer', 'Eiserne Haut', '−6 % Schaden durch Gegner je Stufe'], ['aderlass', 'Aderlass', '8 % Chance je Stufe, bei einem Treffer 1 Herz zu heilen'], ['konter', 'Konter', 'Nach einem Schildblock: nächster Schlag +30 % je Stufe. Schaltet die Ausweichrolle frei (Taste X), je Stufe öfter']]],
     ['wildnis', 'Wildnis', '#5faa4a', [['laeufer', 'Läufer', '+5 % Laufgeschwindigkeit je Stufe'], ['sanftfall', 'Katzenpfoten', '−20 % Fallschaden je Stufe'], ['jaeger', 'Jäger', '25 % Chance je Stufe auf Extrabeute von Tieren, Begleiter +15 % Schaden je Stufe'], ['gruenhand', 'Grüner Daumen', 'Pflanzen in deiner Nähe wachsen schneller']]],
     ['handwerk', 'Handwerk', '#5a8ad8', [['sparsam', 'Sorgfalt', '10 % Chance je Stufe, keine Haltbarkeit zu verbrauchen'], ['gelehrt', 'Gelehrt', '+10 % Erfahrung je Stufe'], ['feinschmecker', 'Feinschmecker', '+1 Hunger je Stufe beim Essen, 10 % weniger Hunger je Stufe'], ['schmelzglueck', 'Schmelzglück', '10 % Chance je Stufe auf doppelte Ausbeute beim Schmelzen']]]];
   const MAXR = 3; let SK = { r: {}, bonus: 0, maxLv: 0 };
@@ -39,7 +39,7 @@ Blockwelt.mod({ id: 'fortschritt', name: 'Fortschritt', version: '1.0', author: 
 
   // ---------- weitere Talente ----------
   window.BW_SMELTBONUS = () => .1 * rank('schmelzglueck');
-  let erzT = 5, exhLast = 0, konterT = 0, rollCd = 0, lastSneak = 0, wasSneak = false, gT = 0;
+  let erzT = 5, exhLast = 0, konterT = 0, rollCd = 0, gT = 0;
   api.on('tick', dt => { const p = player; if (!p.alive) return;
     // Erzsinn
     const er = rank('erzsinn'); if (er) { erzT -= dt; if (erzT <= 0) { erzT = 30 - 5 * er; const R = 4 + 2 * er, fx = Math.floor(p.p.x), fy = Math.floor(p.p.y), fz = Math.floor(p.p.z); let n = 0;
@@ -49,9 +49,13 @@ Blockwelt.mod({ id: 'fortschritt', name: 'Fortschritt', version: '1.0', author: 
     const fr = rank('feinschmecker'); if (fr && p.exh > exhLast) p.exh -= (p.exh - exhLast) * .1 * fr; exhLast = p.exh;
     // Grüner Daumen
     const gr = rank('gruenhand'); if (gr && Blockwelt.farm && !NET.client) { gT -= dt; if (gT <= 0) { gT = 6 - gr; for (let i = 0; i < gr * 2; i++) { const x = Math.floor(p.p.x) + Math.floor(Math.random() * 11) - 5, z = Math.floor(p.p.z) + Math.floor(Math.random() * 11) - 5; for (let dy = -2; dy <= 2; dy++) { const y = Math.floor(p.p.y) + dy, b = getB(x, y, z); if (Blockwelt.farm.crops[b] || (BD[b] && BD[b].grow)) { if (BD[b] && BD[b].grow && !Blockwelt.farm.crops[b]) { if (Math.random() < .2) BD[b].grow(x, y, z); } else Blockwelt.farm.grow(x, y, z); particles(x + .5, y + .6, z + .5, [.4, 1, .4], 3, .3, .5); break; } } } } }
-    // Ausweichrolle: zweimal kurz schleichen
-    konterT -= dt; rollCd -= dt; if (p.sneak && !wasSneak) { const now = performance.now(); if (now - lastSneak < 300 && rollCd <= 0 && p.onGround) { const f = new T3.Vector3(p.v.x, 0, p.v.z); if (f.lengthSq() < .2) f.set(-Math.sin(p.yaw), 0, -Math.cos(p.yaw)); f.normalize(); p.v.x = f.x * 11; p.v.z = f.z * 11; p.v.y = 3; p.rollT = .35; rollCd = 3 - .5 * rank('konter'); sfx('swing', null, .6, .7); } lastSneak = now; } wasSneak = p.sneak; if (p.rollT > 0) p.rollT -= dt;
+    konterT -= dt; rollCd -= dt; if (p.rollT > 0) p.rollT -= dt;
   });
+  // Ausweichrolle (Taste X, mit dem Talent „Konter“)
+  api.key.add('ausweichen', 'Ausweichrolle (Talent Konter)', 'KeyX', 'Bewegung');
+  api.on('key', e => { if (gui || chatOpen || !api.key.is(e, 'ausweichen')) return; const p = player; if (!rank('konter')) { toast('Die Ausweichrolle schaltest du mit dem Talent „Konter“ frei (Fähigkeitenbaum, ' + KB.name('faehigkeiten') + ')'); return false; }
+    if (rollCd > 0 || !p.onGround || p.flying || !(p.gm === 0 || p.gm === 2) || !p.alive) return false; const f = new T3.Vector3(p.v.x, 0, p.v.z); if (f.lengthSq() < .2) f.set(-Math.sin(p.yaw), 0, -Math.cos(p.yaw)); f.normalize();
+    p.v.x = f.x * 11; p.v.z = f.z * 11; p.v.y = 3; p.rollT = .35; rollCd = 3 - .5 * rank('konter'); sfx('swing', null, .6, .7); return false; });
   api.on('playerDamage', ev => { if (player.rollT > 0 && ev.type === 'mob') ev.n = 0; });
   api.on('playerAttack', e => { if (konterT > 0) { e.dmg *= 1 + .3 * rank('konter'); konterT = 0; particles(player.p.x, player.p.y + 1.4, player.p.z, [1, .9, .4], 6, .3, 1); } });
   window.BW_KONTER = () => { if (rank('konter')) konterT = 2; };
