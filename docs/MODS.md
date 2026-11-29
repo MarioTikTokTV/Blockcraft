@@ -127,8 +127,9 @@ Neue Ereignisse: `obsidian {x,y,z}`, `dimension {k}`, `exn:crucible {type}`.
 | `redstone.js` (neu) | Beobachter (meldet Blockänderungen als Impuls) und Komparator (liest Truhen/Maschinen oder vergleicht/subtrahiert Signale). Eigene Bauteile: `Blockwelt.redstone.addComponent(id, { out, tick })` | Rechtsklick Komparator = Modus |
 | `fortschritt.js` | Fähigkeitenbaum (Bergbau, Kampf, Wildnis, Handwerk), Glutstahl-/Leeren-/Sternen-Ausrüstung mit Setboni, Schild, Armbrust, Wurfspeer, Braustand & 8 Tränke, neue Verzauberungen | L, `/faehigkeiten`, `/wirkung` |
 | `begleiter.js` | Fuchs, Steinwächter, Wolkenrochen, Lichtfalter – Rufzeichen benutzen zum Rufen/Wegschicken | Rechtsklick mit Rufzeichen |
+| `welt.js` | Oasen mit Dattelpalmen, Sandsteinziegel, Lawinen, Kristall-Laser/Spiegel/Lichtsensor (Redstone-Bauteil), Jahreszeiten-Effekte | Rechtsklick Spiegel = drehen |
 | `technik.js` | Trichter, Förderband, Elektro-Ofen, Zerkleinerer, Bohrer, Ernter, Sortierer, Akku, Windrad, Wasserrad, Lavagenerator, Lager-Terminal (Strom über `Blockwelt.strom`, neu: `supplierBlock(id, fn)`) | Rechtsklick auf Maschinen |
-| `gruppe.js` | Echolabyrinth (Gruppen-Dungeon), Gruppen-Skalierung der Wächter, Teambanner, Teamtruhe, Marktstand, Handelsfenster, Weltereignisse, Wellen-Arena, Ping, Host-Übergabe | `/handel`, `/arena`, `/ereignis`, `/host übergeben <name>`, G |
+| `gruppe.js` | Echolabyrinth (Gruppen-Dungeon), Gruppen-Skalierung der Wächter, Teambanner, Teamtruhe, Marktstand, Handelsfenster, Weltereignisse, Wellen- und PvP-Arena, Bestenlisten, Ping, Host-Übergabe | `/handel`, `/arena [pvp|team]`, `/bestenliste`, `/ereignis`, `/host übergeben <name>`, G |
 
 Das Modpack **Ex Nihilo** liegt in `mods/exnihilo/`, Anleitung: [EXNIHILO.md](EXNIHILO.md).
 
@@ -140,3 +141,7 @@ Einstellungen → Reiter **Komfort**: Grafikstufe, FPS-Limit, Kamerawackeln, Sch
 
 ## Tasten
 `api.keybind(code, fn, beschreibung)` meldet eine Taste an – sie erscheint automatisch im Einstellungsmenü (Taste `.`) und kann dort umgelegt werden. Für gehaltene Tasten: `api.key.add(id, beschriftung, standardCode)` und dann `api.key.down(id)` bzw. `api.key.is(event, id)`.
+
+## Mehrspieler-Regeln für Mods
+- Der Host hält den Spielstand. Truhen, Maschinen, Teamtruhe, Marktstand und Handel laufen über den Host (`ecoDo(op, args)` bzw. `netHost`/`netClient`).
+- Dungeons: eigene Raum-Dungeons mit `Blockwelt.dungeon.rooms({...})`, Quest-Kapitel mit `Blockwelt.dungeon.chapter(id, titel, opts)`.

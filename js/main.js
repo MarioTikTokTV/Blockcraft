@@ -273,7 +273,7 @@ function furnaceTick(dt) {
     const [i, fu, o] = f.s; const res = i && IT[i.id].smelt; const can = res && (!o || (o.id === res && o.n < stackOf(res)));
     if (f.burn > 0) f.burn -= dt;
     if (f.burn <= 0 && can && fu && IT[fu.id].fuel) { f.burn = f.burnMax = IT[fu.id].fuel; fu.n--; if (!fu.n) f.s[1] = null; }
-    if (f.burn > 0 && can) { f.cook += dt; if (f.cook >= 5) { f.cook = 0; i.n--; if (!i.n) f.s[0] = null; if (o) o.n++; else f.s[2] = { id: res, n: 1 }; if (gui && gui.key === k) renderGui(); } } else f.cook = Math.max(0, f.cook - dt * 2);
+    if (f.burn > 0 && can) { f.cook += dt; if (f.cook >= 5) { f.cook = 0; i.n--; if (!i.n) f.s[0] = null; if (o) o.n++; else f.s[2] = { id: res, n: 1 }; if (window.BW_SMELTBONUS && Math.random() < BW_SMELTBONUS() && f.s[2] && f.s[2].n < stackOf(res)) f.s[2].n++; if (gui && gui.key === k) renderGui(); } } else f.cook = Math.max(0, f.cook - dt * 2);
     if (f.burn < 0) f.burn = 0;
     const [x, y, z] = k.split(',').map(Number); const m = getM(x, y, z); const lit = f.burn > 0 ? 8 : 0;
     if ((m & 8) !== lit || TORCHES.has(k) !== !!lit) { META.set(k, (m & 7) | lit); if (lit) TORCHES.set(k, [.72, 7]); else TORCHES.delete(k); for (let dx = -16; dx <= 16; dx += 16) for (let dz = -16; dz <= 16; dz += 16) markDirty(x + dx, z + dz); }
@@ -379,9 +379,9 @@ function attack() {
 }
 function shootBow() {
   const s = held(); const pow = Math.min(1, bowT / 1); bowT = 0; if (pow < .15) return;
-  let ai = player.inv.findIndex(q => q && q.id === 127); if (ai < 0) { toast('Keine Pfeile'); return; }
+  const GP = typeof ITKEY !== 'undefined' && ITKEY.giftpfeil; let ai = GP ? player.inv.findIndex(q => q && q.id === GP) : -1; const poison = ai >= 0; if (ai < 0) ai = player.inv.findIndex(q => q && q.id === 127); if (ai < 0) { toast('Keine Pfeile'); return; }
   const en = (s && s.e) || {}; if (!en.unendlichkeit || player.gm === 1) { player.inv[ai].n--; if (!player.inv[ai].n) player.inv[ai] = null; }
-  const d = fwd(); const a = new Arrow(eye().addScaledVector(d, .4), d.multiplyScalar(32 * pow), player); a.power = pow * (1 + .25 * (en.staerke || 0)); if (en.flamme) a.flame = true; if (en.unendlichkeit) a.noPickup = true; arrows.push(a); sfx('bow', null, .8); useDurability(s); updHotbar();
+  const d = fwd(); const a = new Arrow(eye().addScaledVector(d, .4), d.multiplyScalar(32 * pow), player); a.power = pow * (1 + .25 * (en.staerke || 0)); if (en.flamme) a.flame = true; if (en.unendlichkeit) a.noPickup = true; if (poison) { a.poison = true; a.noPickup = true; } arrows.push(a); sfx('bow', null, .8); useDurability(s); updHotbar();
 }
 function dropHeld(all) { const s = held(); if (!s) return; const n = all ? s.n : 1; const d = fwd(); const dr = new Drop(s.id, n, player.p.x + d.x * .6, player.p.y + 1.4, player.p.z + d.z * .6, s.d, s.e); dr.v.set(d.x * 5, 3, d.z * 5); dr.age = -1; drops.push(dr); consumeHeld(n); }
 

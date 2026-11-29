@@ -28,10 +28,19 @@ Blockwelt.mod({ id: 'truhen', name: 'Truhen', version: '1.0', author: 'Blockwelt
   const st = api.storage('truhen'); let CHEST = new Map(), dirty = false, saveT = 0;
   const key = () => 'w' + api.world.seed;
   api.on('worldStart', () => { CHEST = new Map(st.get(key(), [])); dirty = false; });
-  function open(e) { const k = pk(e.x, e.y, e.z); if (!CHEST.has(k)) CHEST.set(k, Array(27).fill(null)); openGui('chest', k); api.sound('door', { x: e.x, y: e.y, z: e.z }, .6, .7); }
+  function open(e) { const k = pk(e.x, e.y, e.z); if (!CHEST.has(k)) CHEST.set(k, Array(27).fill(null)); openGui('chest', k); api.sound('door', { x: e.x, y: e.y, z: e.z }, .6, .7); if (NET.client) NET.send({ t: 'chOpen', k }); }
+  // Mehrspieler: Der Host hält den echten Inhalt; Gäste holen ihn beim Öffnen und schicken jede Änderung zurück
+  const okArr = a => Array.isArray(a) && a.length === 27 && a.every(s => s === null || (s && IT[s.id] && Number.isFinite(s.n) && s.n > 0 && s.n <= 64));
+  const pushK = new Set(); let pushT = 0;
+  function changed(k) { if (NET.client) NET.send({ t: 'chSet', k, a: CHEST.get(k) }); else if (NET.host) pushK.add(k); }
+  api.on('tick', dt => { if (!NET.host || !pushK.size) return; pushT -= dt; if (pushT > 0) return; pushT = .15; for (const k of pushK) NET.broadcast({ t: 'chData', k, a: CHEST.get(k) || null }); pushK.clear(); });
+  api.on('netHost', ev => { const m = ev.m; if (m.t === 'chOpen' && typeof m.k === 'string') { if (!CHEST.has(m.k) && api.world.get(...m.k.split(',').map(Number)) === CH) CHEST.set(m.k, Array(27).fill(null)); NET.sendTo(ev.from, { t: 'chData', k: m.k, a: CHEST.get(m.k) || null }); }
+    if (m.t === 'chSet' && typeof m.k === 'string' && okArr(m.a) && api.world.get(...m.k.split(',').map(Number)) === CH) { CHEST.set(m.k, m.a.map(s => s && { id: s.id, n: s.n | 0, d: s.d, e: s.e })); dirty = true; NET.broadcast({ t: 'chData', k: m.k, a: CHEST.get(m.k) }, ev.from); if (gui && gui.type === 'chest' && gui.key === m.k) renderGui(); } });
+  api.on('netClient', m => { if (m.t === 'chData' && typeof m.k === 'string') { if (m.a) CHEST.set(m.k, m.a); else CHEST.delete(m.k); if (gui && gui.type === 'chest' && gui.key === m.k) renderGui(); } });
+  api.on('blockSet', e => { if (e.old === CH && e.id !== CH && NET.host) { const k = pk(e.x, e.y, e.z); if (CHEST.has(k)) { CHEST.delete(k); dirty = true; pushK.add(k); } } });
   const _cont = cont; cont = function (c) { return c === 'ch' ? CHEST.get(gui.key) : _cont(c); };
   const _click = slotClick; slotClick = function (c, i, btn, shift) {
-    if (gui && gui.type === 'chest') dirty = true;
+    if (gui && gui.type === 'chest') { dirty = true; const k = gui.key; setTimeout(() => changed(k), 0); }
     if (gui && gui.type === 'chest' && c === 'inv' && shift && player.inv[i]) { // Inventar → Truhe
       const s = player.inv[i], arr = CHEST.get(gui.key), stk = IT[s.id].stack;
       for (let j = 0; j < 27 && s.n > 0; j++) { const t = arr[j]; if (t && t.id === s.id && t.n < stk && !IT[s.id].tool) { const k = Math.min(s.n, stk - t.n); t.n += k; s.n -= k; } }
@@ -49,11 +58,11 @@ Blockwelt.mod({ id: 'truhen', name: 'Truhen', version: '1.0', author: 'Blockwelt
   api.on('tick', dt => { saveT -= dt; if (saveT < 0) { saveT = 5; persist(); } });
   addEventListener('beforeunload', persist);
   // Schnittstelle: andere Mods (z. B. automatisches Sieb) können Truhen befüllen und leeren
-  Blockwelt.truhen = {
+  Blockwelt.truhen = { changed,
     slots(x, y, z) { if (api.world.get(x, y, z) !== CH) return null; const k = pk(x, y, z); if (!CHEST.has(k)) CHEST.set(k, Array(27).fill(null)); return CHEST.get(k); },
     add(x, y, z, id, n = 1) { const a = this.slots(x, y, z); if (!a) return n; const max = (IT[id] && IT[id].stack) || 64;
       for (let i = 0; i < 27 && n > 0; i++) { const s = a[i]; if (s && s.id === id && !s.e && s.n < max) { const t = Math.min(n, max - s.n); s.n += t; n -= t; } }
-      for (let i = 0; i < 27 && n > 0; i++) if (!a[i]) { const t = Math.min(n, max); a[i] = { id, n: t }; n -= t; } dirty = true; if (gui && gui.type === 'chest') renderGui(); return n; },
-    take(x, y, z, test) { const a = this.slots(x, y, z); if (!a) return 0; for (let i = 0; i < 27; i++) { const s = a[i]; if (s && test(s.id)) { const id = s.id; s.n--; if (!s.n) a[i] = null; dirty = true; if (gui && gui.type === 'chest') renderGui(); return id; } } return 0; }
+      for (let i = 0; i < 27 && n > 0; i++) if (!a[i]) { const t = Math.min(n, max); a[i] = { id, n: t }; n -= t; } dirty = true; changed(pk(x, y, z)); if (gui && gui.type === 'chest') renderGui(); return n; },
+    take(x, y, z, test) { const a = this.slots(x, y, z); if (!a) return 0; for (let i = 0; i < 27; i++) { const s = a[i]; if (s && test(s.id)) { const id = s.id; s.n--; if (!s.n) a[i] = null; dirty = true; changed(pk(x, y, z)); if (gui && gui.type === 'chest') renderGui(); return id; } } return 0; }
   };
 });

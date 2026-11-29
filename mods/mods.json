@@ -17,6 +17,7 @@
     "dungeons.js",
     "redstone.js",
     "kabel.js",
+    "welt.js",
     "minimap.js",
     "infohud.js",
     "waypoints.js",

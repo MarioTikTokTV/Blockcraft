@@ -307,7 +307,7 @@ class Arrow {
       const targets = this.owner === player ? mobs : (player.gm === 0 || player.gm === 2 ? [player] : []);
       for (const e of targets) { if (e.dead || e === this.owner || (e === player && !player.alive)) continue; if (hitEnt(e, this.p.x, this.p.y, this.p.z, .15)) {
         const sp = this.v.length(); const dmg = this.owner === player ? Math.round(clamp(sp * .4 * (this.power || 1), 1, 10)) : 2 + Math.floor(Math.random() * 3);
-        if (this.owner === player) e.byPlayer = true; if (this.flame && e !== player) e.fireT = 5; e.damage(dmg, this.p.clone().addScaledVector(this.v, -.05), this.owner !== player); sfx('hit', this.p, .8); this.kill(); return; } }
+        if (this.owner === player) e.byPlayer = true; if (this.flame && e !== player) e.fireT = 5; if (this.poison && e !== player) e.poisonT = 6; e.damage(dmg, this.p.clone().addScaledVector(this.v, -.05), this.owner !== player); sfx('hit', this.p, .8); this.kill(); return; } }
       const bx = Math.floor(this.p.x), by = Math.floor(this.p.y), bz = Math.floor(this.p.z); const bs = collBoxes(bx, by, bz);
       if (bs && bs.some(b => this.p.x >= bx + b[0] && this.p.x <= bx + b[3] && this.p.y >= by + b[1] && this.p.y <= by + b[4] && this.p.z >= bz + b[2] && this.p.z <= bz + b[5])) { this.p.addScaledVector(this.v, -dt / n * .5); this.stuck = true; sfx('thunk', this.p, .7); break; }
     }

@@ -113,11 +113,12 @@ const TUT = [
   ['Spitzhacke', 'Rechtsklick auf die Werkbank: 3 Bretter oben, 2 Stöcke in der Mitte = Holzspitzhacke. Stöcke: 2 Bretter übereinander.', () => tHas([110, 111, 112, 113])],
   ['Stein', 'Grab mit der Spitzhacke Stein ab – du bekommst Bruchstein.', () => tHas([4])],
   ['Licht', 'Kohle findest du im Stein. Kohle über einem Stock ergibt Fackeln – Monster meiden Licht.', () => tHas([27])],
+  ['Erste Nacht', 'Die Nacht bringt Monster. Bau dir einen Unterschlupf mit Fackeln oder schlafe in einem Bett – überlebe bis zum Morgen.', s => s.day0 !== undefined && (ECO.day || 0) > s.day0],
   ['Questbuch', 'Öffne das Questbuch (<b>{questbuch}</b>) – es führt dich durch alles Weitere. Rezepte zeigt <b>{rezepte}</b>.', s => s.quests],
 ];
 const tHas = ids => player.inv.some(s => s && ids.includes(s.id)); const tNear = id => { const p = player.p; for (let dx = -4; dx <= 4; dx++) for (let dz = -4; dz <= 4; dz++) for (let dy = -2; dy <= 2; dy++) if (getB(Math.floor(p.x) + dx, Math.floor(p.y) + dy, Math.floor(p.z) + dz) === id) return true; return false; };
 let TUTS = null; try { TUTS = JSON.parse(localStorage.getItem('bw-tut') || 'null'); } catch (e) { } TUTS = TUTS || { i: 0, done: false };
-const tutBox = document.createElement('div'); tutBox.id = 'bwtut'; tutBox.style.display = 'none'; document.getElementById('hud').appendChild(tutBox); const TSV = { moved: 0, looked: 0, jumped: false, quests: false, lp: null, ly: 0 };
+const tutBox = document.createElement('div'); tutBox.id = 'bwtut'; tutBox.style.display = 'none'; document.getElementById('hud').appendChild(tutBox); const TSV = { moved: 0, looked: 0, jumped: false, quests: false, lp: null, ly: 0, day0: undefined };
 const kn = id => { const want = { questbuch: 'abenteuer', rezepte: 'rezept' }[id]; const d = KB.byId[id] || (want && KB.defs.find(x => (x.label || '').toLowerCase().includes(want))); return d ? esc(KB.name(d.id)) : id; };
 function tutRender() { const show = BW_OPT.tut && !TUTS.done && running && WORLD_READY && !NET.client; tutBox.style.display = show ? 'block' : 'none'; if (!show) return; const [t, d] = TUT[TUTS.i] || TUT[0];
   tutBox.innerHTML = `<div style="font-size:12px;opacity:.75">Tutorial · Schritt ${TUTS.i + 1} von ${TUT.length}</div><b>${t}</b><div>${d.replace(/\{(\w+)\}/g, (_, k) => kn(k))}</div><button data-tut="skip">Schritt überspringen</button><button data-tut="off">Tutorial beenden</button>`; }
@@ -125,7 +126,7 @@ tutBox.addEventListener('click', e => { const b = e.target.closest('[data-tut]')
 const tutSave = () => { try { localStorage.setItem('bw-tut', JSON.stringify(TUTS)); } catch (e) { } };
 function tutNext() { TUTS.i++; if (TUTS.i >= TUT.length) { TUTS.done = true; toast('Tutorial geschafft! Viel Spaß in deiner Welt.'); if (Blockwelt.xp) Blockwelt.xp.add(20); } else sfx('pop', null, .6, 1.4); tutSave(); }
 setInterval(() => { if (!BW_OPT.tut || TUTS.done || !running || NET.client) { tutRender(); return; } const p = player.p; if (TSV.lp) TSV.moved += Math.hypot(p.x - TSV.lp[0], p.z - TSV.lp[1]); TSV.lp = [p.x, p.z]; TSV.looked += Math.abs(player.yaw - TSV.ly); TSV.ly = player.yaw; if (player.v.y > 4 && !player.onGround) TSV.jumped = true; if (gui && /quest/.test(gui.type || '')) TSV.quests = true;
-  const step = TUT[TUTS.i]; if (step && step[2](TSV)) tutNext(); tutRender(); }, 400);
+  if (TSV.day0 === undefined && WORLD_READY) TSV.day0 = ECO.day || 0; const step = TUT[TUTS.i]; if (step && step[2](TSV)) tutNext(); tutRender(); }, 400);
 // ---------- Einstellungen: Reiter „Komfort“ ----------
 (() => { const sh = document.querySelector('#setm .sh'); if (!sh) return; const b = document.createElement('button'); b.className = 'tb'; b.dataset.t = 'komfort'; b.textContent = '♿ Komfort'; sh.insertBefore(b, document.getElementById('setX')); b.onclick = () => { setTab = 'komfort'; renderSettings(); }; })();
 const _rs = renderSettings; renderSettings = function () { if (setTab !== 'komfort') return _rs(); document.querySelectorAll('#setm [data-t]').forEach(b => b.classList.toggle('on', b.dataset.t === setTab)); const B = $('setB'); const o = BW_OPT;
@@ -149,6 +150,10 @@ const _rs = renderSettings; renderSettings = function () { if (setTab !== 'komfo
   B.querySelectorAll('[data-del]').forEach(b => b.onclick = async () => { await sndDel(b.dataset.del); renderSettings(); });
   $('kTut').onclick = () => { TUTS = { i: 0, done: false }; BW_OPT.tut = true; tutSave(); optSave(); closeSettings(); toast('Tutorial startet neu'); };
 };
+// Handy: Schnellleiste per Wischen, größere Knöpfe in Menüs, Hochformat-Layout fürs Inventar
+if (TOUCH) { const hb = document.getElementById('hotbar'); let sx = null, s0 = 0; if (hb) { hb.addEventListener('touchstart', e => { sx = e.touches[0].clientX; s0 = player.sel; }, { passive: true }); hb.addEventListener('touchmove', e => { if (sx === null) return; const dx = e.touches[0].clientX - sx; const step = Math.round(dx / 40); if (step) selectSlot(((s0 + step) % 9 + 9) % 9); }, { passive: true }); hb.addEventListener('touchend', () => { sx = null; }, { passive: true }); }
+  const tcss = document.createElement('style'); tcss.textContent = `#gui .btn,#menu .btn,#setm .tb,#setm select{min-height:44px;font-size:17px} #gui .slot{touch-action:manipulation}
+    @media (orientation:portrait){ #gui .gp.panel{width:96vw!important;max-height:86vh;overflow:auto;padding:10px} #gui .g9{grid-template-columns:repeat(9,min(9.6vw,46px))!important} #gui .slot{width:min(9.6vw,46px);height:min(9.6vw,46px)} #gui .gp .grid:not(.g9){max-width:96vw} }`; document.head.appendChild(tcss); }
 // Handy: zusätzliche Knöpfe für Ping und Fähigkeiten
 if (TOUCH) setTimeout(() => { const top = document.querySelector('#tui .top'); if (!top) return; for (const [t, f] of [['Ping', () => fireK('ping')], ['Fähigk.', () => EXTGUI.skills && openGui('skills')], ['Handel', () => EXTGUI.handel && openGui('handel')]]) { const b = document.createElement('div'); b.className = 'b'; b.textContent = t; b.addEventListener('touchstart', e => { e.preventDefault(); e.stopPropagation(); f(); }, { passive: false }); top.appendChild(b); } }, 1500);
 applyOpts();

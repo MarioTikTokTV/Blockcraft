@@ -27,7 +27,13 @@ const NET = {
   leave() { try { this.tr && this.tr.close(); } catch (e) { } this.active = this.host = this.client = false; this.players = {}; this.clients = {}; clearAvatars(); showNetBadge(); },
   lost() { if (!this.client) return; const code = this.code; this._keep = this._keep || keepState(); this.leave(); if (!code) { this._keep = null; errMsg('Verbindung zum Server verloren.'); setTimeout(() => { const s = loadGame(); startWorld(s); pause(); }, 300); return; }
     sysMsg(this._newHost ? 'Der Server zieht um zu ' + this._newHost + ' – verbinde neu …' : 'Verbindung verloren – versuche neu zu verbinden …'); this.rejoin(code); },
-  rejoin(code, tries = 18) { let n = 0; const go = async () => { if (this.active) return; n++; try { await this.join(code, myName()); this._newHost = null; okMsg('Wieder verbunden!'); } catch (e) { this.leave(); if (n < tries) { if (n % 3 === 0) sysMsg('Neuer Verbindungsversuch (' + n + '/' + tries + ') …'); setTimeout(go, 4000); } else { this._keep = null; errMsg('Server nicht mehr erreichbar.'); const s = loadGame(); startWorld(s); pause(); } } }; setTimeout(go, 1500); },
+  rejoin(code, tries = 18) { let n = 0; const go = async () => { if (this.active) return; n++; try { await this.join(code, myName()); this._newHost = null; okMsg('Wieder verbunden!'); } catch (e) { this.leave(); if (this._backup && this._backup.code === code && n >= 2 && !this._newHost) { const b = this._backup; this._backup = null; sysMsg('Der Host ist weg – du übernimmst die Welt automatisch.'); this.takeover(Object.assign({}, b, { from: b.from })); return; } if (n < tries) { if (n % 3 === 0) sysMsg('Neuer Verbindungsversuch (' + n + '/' + tries + ') …'); setTimeout(go, 4000); } else { this._keep = null; errMsg('Server nicht mehr erreichbar.'); const s = loadGame(); startWorld(s); pause(); } } }; setTimeout(go, 1500); },
+  takeover(m) { sysMsg('Du übernimmst den Server von ' + m.from + '. Die Welt wird geladen …'); try { const d = m.pack; const o = JSON.parse(d.save); const eco = o.ext && o.ext.eco; const meK = myName(), oldK = m.from;
+          if (eco) { for (const map of ['accounts', 'islands']) { const M = eco[map]; if (!M) continue; const a = M['@ich'], b = M[meK]; if (a) M[oldK] = a; else delete M[oldK]; if (b) M['@ich'] = b; else delete M['@ich']; delete M[meK]; }
+            eco.pinv = eco.pinv || {}; eco.pinv[oldK.toLowerCase()] = { inv: o.inv, hp: o.hp, food: o.food, p: o.p }; delete eco.pinv[meK.toLowerCase()]; }
+          const k = keepState(); o.inv = k.inv; o.hp = k.hp; o.food = k.food; o.p = [k.p[0], k.p[1], k.p[2], player.yaw || 0, player.pitch || 0]; o.alive = true; d.save = JSON.stringify(o);
+          const id = worldUnpack(d, (d.name || 'Welt') + ' (von ' + oldK + ')'); localStorage.setItem('bw-cur', id); localStorage.setItem('bw-hostcode', JSON.stringify({ code: m.code, cheats: !!m.cheats })); } catch (e) { errMsg('Übernahme fehlgeschlagen: ' + e.message); return; }
+    this._noLost = true; WORLD_READY = false; this.leave(); setTimeout(() => location.reload(), 600); },
   // Host-Übergabe: die Welt geht an einen Mitspieler, der unter demselben Code weiter hostet; alle verbinden sich neu
   handover(name) { if (!this.host) throw new Error('Nur der Host kann den Server übergeben'); const id = this.idByName(name); if (!id) throw new Error('Spieler nicht online'); const target = this.clients[id].name; saveGame(); const pack = worldPack(WID); if (!pack) throw new Error('Kein Spielstand');
     this.sendTo(id, { t: 'handover', pack, code: this.code, from: myName(), cheats: this.guestCheats }); this.broadcast({ t: 'newhost', name: target }, id); sysMsg('Server wird an ' + target + ' übergeben …'); const code = this.code;
@@ -87,12 +93,9 @@ const NET = {
       }
       case 'b': for (const b of m.l || []) this.applyBlock(b); break;
       case 'newhost': this._newHost = m.name; sysMsg('Der Host übergibt den Server an ' + m.name + '. Gleich wird neu verbunden.'); break;
-      case 'handover': { sysMsg('Du übernimmst den Server von ' + m.from + '. Die Welt wird geladen …'); try { const d = m.pack; const o = JSON.parse(d.save); const eco = o.ext && o.ext.eco; const meK = myName(), oldK = m.from;
-          if (eco) { for (const map of ['accounts', 'islands']) { const M = eco[map]; if (!M) continue; const a = M['@ich'], b = M[meK]; if (a) M[oldK] = a; else delete M[oldK]; if (b) M['@ich'] = b; else delete M['@ich']; delete M[meK]; }
-            eco.pinv = eco.pinv || {}; eco.pinv[oldK.toLowerCase()] = { inv: o.inv, hp: o.hp, food: o.food, p: o.p }; delete eco.pinv[meK.toLowerCase()]; }
-          const k = keepState(); o.inv = k.inv; o.hp = k.hp; o.food = k.food; o.p = [k.p[0], k.p[1], k.p[2], player.yaw || 0, player.pitch || 0]; o.alive = true; d.save = JSON.stringify(o);
-          const id = worldUnpack(d, (d.name || 'Welt') + ' (von ' + oldK + ')'); localStorage.setItem('bw-cur', id); localStorage.setItem('bw-hostcode', JSON.stringify({ code: m.code, cheats: !!m.cheats })); } catch (e) { errMsg('Übernahme fehlgeschlagen: ' + e.message); break; }
-        this._noLost = true; WORLD_READY = false; this.leave(); setTimeout(() => location.reload(), 600); break; }
+      case 'handover': this.takeover(m); break;
+      case 'backup': if (m.pack && m.code) { this._backup = m; } break;
+      case 'succ': this._succ = m.name; break;
       case 'chat': addChat(String(m.line || ''), m.col); break;
       case 'pl': this.players = m.l || {}; break;
       case 'time': if (Number.isFinite(m.v)) dayT = m.v; if (typeof m.rain === 'boolean') WEATHER.rain = m.rain; break;
@@ -105,6 +108,7 @@ const NET = {
   tick(dt) {
     if (!this.active) return;
     this.bqT -= dt; if (this.bq.length && this.bqT <= 0) { this.bqT = .05; const l = this.bq.splice(0, 2000); if (this.host) this.broadcast({ t: 'b', l }); else this.send({ t: 'b', l }); }
+    if (this.host) { this.bkT = (this.bkT ?? 30) - dt; if (this.bkT <= 0) { this.bkT = 90; const ids = Object.keys(this.clients); if (ids.length) { try { saveGame(); const pack = worldPack(WID); if (pack) { this.sendTo(ids[0], { t: 'backup', pack, code: this.code, from: myName(), cheats: this.guestCheats }); this.broadcast({ t: 'succ', name: this.clients[ids[0]].name }); } } catch (e) { } } } }
     this.keepT = (this.keepT || 0) - dt; if (this.client && this.keepT <= 0) { this.keepT = 15; this.send({ t: 'keep', k: keepState() }); }
     this.posT -= dt; if (this.posT <= 0 && this.client) { this.posT = .1; this.send({ t: 'pos', p: [+player.p.x.toFixed(2), +player.p.y.toFixed(2), +player.p.z.toFixed(2), +player.yaw.toFixed(2), +player.pitch.toFixed(2)], gm: player.gm, h: held() ? held().id : 0, s: SWINGN }); }
     if (this.host) {

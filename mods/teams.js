@@ -68,7 +68,7 @@ Blockwelt.mod({ id: 'teams', name: 'Teams & Chunks', version: '1.0', author: 'Bl
   // ---------- PvP ----------
   // Regeln: Freundfeuer im eigenen Team nur, wenn das Team es erlaubt. In beanspruchten Chunks (Angreifer ODER Opfer steht darin)
   // nur, wenn das besitzende Team „PvP in unseren Chunks“ an hat (Standard: an).
-  function pvpAllowed(att, vic, ap, vp) { const ta = teamOf(att), tv = teamOf(vic); if (ta && ta === tv && !T.teams[ta].set.ff) return 'Freundfeuer ist in eurem Team aus';
+  function pvpAllowed(att, vic, ap, vp) { const AR = window.BW_ARENA_PVP; if (AR && AR.has(String(att).toLowerCase()) && AR.has(String(vic).toLowerCase())) { const ta0 = teamOf(att); if (AR.team && ta0 && ta0 === teamOf(vic)) return 'In der Arena kämpft ihr im selben Team'; return null; } const ta = teamOf(att), tv = teamOf(vic); if (ta && ta === tv && !T.teams[ta].set.ff) return 'Freundfeuer ist in eurem Team aus';
     for (const p of [ap, vp]) { const id = p && claimAt(p[0], p[2]); if (id && T.teams[id] && !T.teams[id].set.pvp) return 'In den Chunks von „' + T.teams[id].name + '“ ist PvP aus'; } return null; }
   const posOf = n => { if (n.toLowerCase() === me().toLowerCase()) return [player.p.x, player.p.y, player.p.z]; const p = NET.findPlayer(n); return p ? p.p : null; };
   function hostPvp(att, m) { const vic = String(m.to || ''); const ap = posOf(att), vp = posOf(vic); if (!ap || !vp) return; if (Math.hypot(ap[0] - vp[0], ap[1] - vp[1], ap[2] - vp[2]) > 6) return;

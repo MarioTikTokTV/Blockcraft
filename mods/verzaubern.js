@@ -94,7 +94,8 @@ Blockwelt.mod({ id: 'verzaubern', name: 'Verzaubern', version: '1.0', author: 'B
     if (b.id === EBOOK || b.id === a.id) { for (const [k, v] of Object.entries(b.e || {})) { if (a.id !== EBOOK && !fits(a, k)) continue; if (ENCH[k].ex && out.e[ENCH[k].ex]) continue; const cur = out.e[k] || 0; const nv = cur === v ? Math.min(ENCH[k].max, v + 1) : Math.max(cur, v); if (nv !== cur) { out.e[k] = nv; cost += nv * 2; } }
       if (b.id === a.id && maxDur(a)) { out.d = Math.min(maxDur(a), (a.d ?? maxDur(a)) + (b.d ?? maxDur(b)) + Math.floor(maxDur(a) * .12)); cost += 2; } }
     else { const m = matOf(a); if (!m || !m.includes(b.id) || !maxDur(a)) return null; const missing = maxDur(a) - (a.d ?? maxDur(a)); if (missing <= 0) return null; const per = Math.ceil(maxDur(a) / 4); const use = Math.min(b.n, Math.ceil(missing / per)); out.d = Math.min(maxDur(a), (a.d ?? 0) + use * per); out.use = use; cost += use; }
-    if (!cost) return null; if (!Object.keys(out.e).length) delete out.e; return { item: out, cost: Math.min(39, cost) };
+    if (!cost) return null; cost += (a.rw || 0) + (b.rw || 0); out.rw = Math.max(a.rw || 0, b.rw || 0) + 1; // Ambosswert: jede Bearbeitung macht die nächste teurer
+    if (!Object.keys(out.e).length) delete out.e; return { item: out, cost: Math.min(39, cost) };
   }
   function takeAnvil() { const r = anvilResult(); if (!r || cursor) return; if (player.gm !== 1) { if (!Blockwelt.xp || !Blockwelt.xp.spendLevels(r.cost)) { api.ui.toast('Zu wenig Level (' + r.cost + ' nötig)'); return; } } const use = r.item.use; delete r.item.use; cursor = r.item; AN[0] = null; if (use) { AN[1].n -= use; if (!AN[1].n) AN[1] = null; } else AN[1] = null; api.sound('break', null, .6, 1.4, 'stone'); renderGui(); }
   api.ui.gui('anvil', () => { const r = anvilResult(); return { html: `<div class="gp panel" style="width:min(560px,96vw)"><h3>Amboss · dein Level: ${lvl()}</h3>
