@@ -32,7 +32,7 @@ Blockwelt.mod({ id: 'redstone', name: 'Redstone', version: '1.0', author: 'Block
   const wireConn = (x, y, z) => { const c = []; for (let i = 0; i < 4; i++) { const [dx, , dz] = D4[i]; const nx = x + dx, nz = z + dz; const t = getB(nx, y, nz);
     let ok = t === WIRE || isSource(t) || ((t === REP) && ((getM(nx, y, nz) & 3) % 2 === i % 2));
     if (!ok && !opq(x, y + 1, z) && getB(nx, y + 1, nz) === WIRE) ok = true; if (!ok && !opq(nx, y, nz) && getB(nx, y - 1, nz) === WIRE) ok = true; c.push(ok); } return c; };
-  const isSource = t => t === TON || t === TOFF || t === LEVER || t === RBLOCK || t === BUTTON || t === PLATE || t === DAY;
+  const isSource = t => t === TON || t === TOFF || t === LEVER || t === RBLOCK || t === BUTTON || t === PLATE || t === DAY || (EXT.has(t) && !!EXT.get(t).out);
   api.addBlock(WIRE, 'redstone', 'Redstone', { tex: dustT[0], opaque: false, solid: false, shape: 'boxes', hard: 0, snd: 'stone', price: [3, .5],
     boxFn: (m, x, y, z) => { const L = [[5 * P, 0, 5 * P, 11 * P, .02, 11 * P]]; if (x === undefined) return L; const c = wireConn(x, y, z); const n = c.filter(Boolean).length;
       const arm = i => { const [dx, , dz] = D4[i]; return dx ? [dx > 0 ? 11 * P : 0, 0, 6 * P, dx > 0 ? 1 : 5 * P, .02, 10 * P] : [6 * P, 0, dz > 0 ? 11 * P : 0, 10 * P, .02, dz > 0 ? 1 : 5 * P]; };
@@ -84,6 +84,7 @@ Blockwelt.mod({ id: 'redstone', name: 'Redstone', version: '1.0', author: 'Block
   // ---------- Schaltungslogik ----------
   const COMP = new Set(), PEND = new Map(); let dirty = true, busy = false;
   const RS = new Set([WIRE, RBLOCK, TON, TOFF, LEVER, REP, LOFF, LON, PIST, STICKY, NOTE, DAY, BUTTON, PLATE, 24, 26]);
+  const EXT = new Map(); // weitere Bauteile: id -> { out(x,y,z,m,dx,dy,dz) → 0..15, tick(x,y,z,m,k) }
   const NOTEPREV = new Map();
   api.on('blockSet', e => { const k = pk(e.x, e.y, e.z); if (RS.has(e.id)) COMP.add(k); else COMP.delete(k); if (!busy) dirty = true; });
   api.on('worldStart', () => { COMP.clear(); PEND.clear(); dirty = true; for (const [c2, mm] of MODS) { const [cx, cz] = c2.split(',').map(Number); for (const i in mm) if (RS.has(mm[i]) && mm[i] !== 24 && mm[i] !== 26) { const ii = +i; COMP.add(pk(cx * 16 + ii % 16, (ii / 256) | 0, cz * 16 + (((ii / 16) | 0) % 16))); } } });
@@ -91,7 +92,8 @@ Blockwelt.mod({ id: 'redstone', name: 'Redstone', version: '1.0', author: 'Block
   function srcOut(x, y, z, dx, dy, dz) { const t = getB(x, y, z), m = getM(x, y, z);
     if (t === RBLOCK) return 15; if (t === TON) return dy === -1 ? 0 : 15; if (t === LEVER) return (m & 4) ? 15 : 0; if (t === BUTTON || t === PLATE) return (m & 4) ? 15 : 0;
     if (t === DAY) return Math.round(15 * clamp((typeof sunY === 'function' ? sunY() : 1) * 2, 0, 1));
-    if (t === REP) { if (!(m & 16)) return 0; const [fx, , fz] = D4[m & 3]; return (dx === fx && dz === fz && dy === 0) ? 15 : 0; } return 0; }
+    if (t === REP) { if (!(m & 16)) return 0; const [fx, , fz] = D4[m & 3]; return (dx === fx && dz === fz && dy === 0) ? 15 : 0; }
+    const X = EXT.get(t); if (X && X.out) return X.out(x, y, z, m, dx, dy, dz) | 0; return 0; }
   // Stark versorgter Block: Hebel/Knopf/Platte darauf, Fackel darunter, Verstärker zeigt hinein
   function strong(x, y, z) { if (!opq(x, y, z)) return 0; const up = getB(x, y + 1, z), um = getM(x, y + 1, z);
     if ((up === LEVER || up === BUTTON || up === PLATE) && (um & 4)) return 15; if (getB(x, y - 1, z) === TON) return 15;
@@ -152,6 +154,7 @@ Blockwelt.mod({ id: 'redstone', name: 'Redstone', version: '1.0', author: 'Block
       else if (id === PIST || id === STICKY) { const d = m & 7; const p = powerAt(x, y, z, D6[d]); if (p && !(m & 8)) extend(x, y, z, id, m); else if (!p && (m & 8)) retract(x, y, z, id, m); }
       else if (id === NOTE) { const p = powerAt(x, y, z) > 0; if (p && !NOTEPREV.get(k)) playNote(x, y, z, m); NOTEPREV.set(k, p); }
       else if (id === 24) { const p = powerAt(x, y, z) || (getB(x, y + 1, z) === 25 ? powerAt(x, y + 1, z) : 0); const was = NOTEPREV.get(k); if (p && !was && !(m & 4)) { setQuiet(x, y, z, 24, m | 4); if (getB(x, y + 1, z) === 25) setQuiet(x, y + 1, z, 25, m | 4); sfx('door', { x, y, z }, .9, 1); } else if (!p && was && (m & 4)) { setQuiet(x, y, z, 24, m & ~4); if (getB(x, y + 1, z) === 25) setQuiet(x, y + 1, z, 25, m & ~4); sfx('door', { x, y, z }, .9, .8); } NOTEPREV.set(k, !!p); }
+      else if (EXT.has(id) && EXT.get(id).tick) EXT.get(id).tick(x, y, z, m, k);
       else if (id === 26) { const p = powerAt(x, y, z); const was = NOTEPREV.get(k); if (p && !was && !(m & 4)) setQuiet(x, y, z, 26, m | 4); else if (!p && was && (m & 4)) setQuiet(x, y, z, 26, m & ~4); NOTEPREV.set(k, !!p); }
     }
   }
@@ -174,5 +177,36 @@ Blockwelt.mod({ id: 'redstone', name: 'Redstone', version: '1.0', author: 'Block
   let acc = 0;
   api.on('tick', dt => { if (NET.client) return; acc += dt; if (acc < .1) return; acc = 0; if (COMP.size) try { rsTick(); } catch (err) { console.warn('Redstone', err); } });
   api.recipes.push({ type: 'Hinweis', station: WIRE, in: [[WIRE, 1]], out: [[LON, 1]], note: 'Redstone leitet ein Signal 15 Blöcke weit. Fackeln drehen das Signal um, Verstärker frischen es auf (Rechtsklick = Verzögerung).' });
-  Blockwelt.redstone = { powerAt, weak, strong, COMP, ids: { WIRE, ORE, RBLOCK, TON, TOFF, LEVER, REP, LOFF, LON, PIST, STICKY, HEAD, NOTE, DAY } };
+  // ---------- Beobachter & Komparator ----------
+  const OBS = 1114, CMP = 1115;
+  const obsFace = api.texture('beobachter_vorne', (x, y) => { const e = x < 2 || y < 2 || x > 29 || y > 29; if (e) return [70, 70, 75]; const eye = (Math.abs(y - 12) < 4) && (Math.abs(x - 9) < 4 || Math.abs(x - 22) < 4); return eye ? [40, 40, 45] : [120 + h(x, y, 430) * 20, 120, 125]; });
+  const obsBack = [0, 1].map(on => api.texture('beobachter_hinten_' + on, (x, y) => { const e = x < 2 || y < 2 || x > 29 || y > 29; if (e) return [70, 70, 75]; return Math.hypot(x - 15.5, y - 15.5) < 4 ? (on ? [255, 40, 30] : [90, 20, 15]) : [110 + h(x, y, 431) * 20, 110, 115]; }));
+  const obsSide = api.texture('beobachter_seite', (x, y) => { const e = x < 2 || y < 2 || x > 29 || y > 29; return e ? [70, 70, 75] : (y % 8 < 2 ? [90, 90, 95] : [125 + h(x, y, 432) * 15, 125, 130]); });
+  const obsTex = m => { const d = m & 7; const t = Array(6).fill(obsSide); t[FACE6[d]] = obsFace; t[FACE6[d ^ 1]] = obsBack[(m & 8) ? 1 : 0]; return t; };
+  api.addBlock(OBS, 'beobachter', 'Beobachter', { tex: obsTex(2), texM: m => obsTex(m), hard: 3, tool: 'pick', snd: 'stone', price: [0, 10] }, isoIcon(obsFace, obsSide, obsSide));
+  const cmpT = [0, 1, 2, 3].map(r => api.texture('komparator_' + r, (x, y) => { let u = x, v = y; for (let i = 0; i < r; i++) { const t = u; u = 31 - v; v = t; } const tri = Math.abs(u - 15.5) < 1.5 && v > 4 && v < 28 || (v > 20 && v < 26 && (Math.abs(u - 8) < 2 || Math.abs(u - 23) < 2)); const n = .85 + h(x, y, 433) * .15; return tri ? [170, 40, 30] : [150 * n, 150 * n, 155 * n]; }));
+  api.addBlock(CMP, 'komparator', 'Komparator', { tex: [stoneT, stoneT, stoneT, cmpT[0], stoneT, stoneT], opaque: false, solid: true, shape: 'boxes', hard: 0, snd: 'stone', use: 'mod', price: [0, 12],
+    boxFn: m => { const [dx, , dz] = D4[m & 3]; const post = (ox, oz) => [.5 + ox - P, 2 * P, .5 + oz - P, .5 + ox + P, 6 * P, .5 + oz + P]; return [[0, 0, 0, 1, 2 * P, 1], post(dx * 5 * P, dz * 5 * P), post(-dx * 4 * P + dz * 4 * P, -dz * 4 * P + dx * 4 * P), post(-dx * 4 * P - dz * 4 * P, -dz * 4 * P - dx * 4 * P)]; },
+    texM: (m, bx) => { if (!bx || bx[4] <= 2 * P + .001) return [stoneT, stoneT, stoneT, cmpT[m & 3], stoneT, stoneT]; return all(((m >> 4) & 15) ? tOnT : tOffT); } },
+    icn((g, d) => { d.poly(g, [[3, 18], [29, 18], [29, 26], [3, 26]], [150, 150, 155], true, 12); for (const x of [8, 16, 24]) d.poly(g, [[x - 1, 10], [x + 2, 10], [x + 2, 19], [x - 1, 19]], [220, 40, 30], true, 13); }));
+  api.recipe(['CCC', 'RRQ', 'CCC'], { C: 'bruchstein', R: WIRE, Q: 'netherquarz' }, OBS);
+  api.recipe([' T ', 'TQT', 'SSS'], { T: TON, Q: 'netherquarz', S: 'stein' }, CMP);
+  const OBSPULSE = new Map();
+  EXT.set(OBS, { out: (x, y, z, m, dx, dy, dz) => { if (!(m & 8)) return 0; const [bx, by, bz] = D6[(m & 7) ^ 1]; return (dx === bx && dy === by && dz === bz) ? 15 : 0; },
+    tick: (x, y, z, m, k) => { const until = OBSPULSE.get(k); if ((m & 8) && (!until || now() >= until)) { OBSPULSE.delete(k); setQuiet(x, y, z, OBS, m & 7); dirty = true; } } });
+  // Komparator: liest Behälter (Truhe, Maschinen) oder Signal von hinten; Seiteneingang höher → aus (Vergleichsmodus) bzw. Abzug (Subtraktion, Meta-Bit 4)
+  const fillLevel = (x, y, z) => { const a = Blockwelt.truhen && Blockwelt.truhen.slots(x, y, z) || (window.BW_CONTAINER && BW_CONTAINER(x, y, z)); if (!a) return -1; let f = 0; for (const s of a) if (s) f += s.n / ((IT[s.id] && IT[s.id].stack) || 64); return f ? Math.min(15, 1 + Math.floor(f / a.length * 14)) : 0; };
+  const sigFrom = (x, y, z, fx, fz) => srcOut(x, y, z, fx, 0, fz) || (getB(x, y, z) === WIRE ? wireAt(x, y, z) : 0) || weak(x, y, z);
+  EXT.set(CMP, { out: (x, y, z, m, dx, dy, dz) => { const [fx, , fz] = D4[m & 3]; return (dx === fx && dz === fz && dy === 0) ? (m >> 4) & 15 : 0; },
+    tick: (x, y, z, m, k) => { const [fx, , fz] = D4[m & 3]; const bx = x - fx, bz = z - fz; let inp = fillLevel(bx, y, bz); if (inp < 0) inp = sigFrom(bx, y, bz, fx, fz);
+      const side = Math.max(sigFrom(x + fz, y, z + fx, -fz, -fx), sigFrom(x - fz, y, z - fx, fz, fx)); const sub = m & 4; const out = sub ? Math.max(0, inp - side) : (inp >= side ? inp : 0);
+      if (((m >> 4) & 15) !== out) { setQuiet(x, y, z, CMP, (m & 15) | (out << 4)); dirty = true; } } });
+  RS.add(OBS); RS.add(CMP);
+  api.on('blockSet', e => { if (busy && e.id !== OBS) { /* eigene Änderungen ebenfalls beobachten */ }
+    for (let d = 0; d < 6; d++) { const [dx, dy, dz] = D6[d]; const ox = e.x - dx, oy = e.y - dy, oz = e.z - dz; if (getB(ox, oy, oz) !== OBS) continue; const om = getM(ox, oy, oz); if ((om & 7) !== d || (om & 8)) continue; if (e.x === ox && e.y === oy && e.z === oz) continue;
+      const k = pk(ox, oy, oz); OBSPULSE.set(k, now() + .2); setTimeout(() => { if (getB(ox, oy, oz) === OBS) { setQuiet(ox, oy, oz, OBS, (getM(ox, oy, oz) & 7) | 8); dirty = true; } }, 100); } });
+  api.on('blockPlaced', e => { if (e.id === OBS) { const f = fwd(); const ax = Math.abs(f.x) > Math.abs(f.y) ? (Math.abs(f.x) > Math.abs(f.z) ? 0 : 2) : (Math.abs(f.y) > Math.abs(f.z) ? 1 : 2); const v = [f.x, f.y, f.z][ax]; setB(e.x, e.y, e.z, OBS, ax * 2 + (v > 0 ? 0 : 1)); } if (e.id === CMP) setB(e.x, e.y, e.z, CMP, facing()); });
+  api.on('interact', e => { if (e.id === CMP && !player.sneak) { const m = getM(e.x, e.y, e.z) ^ 4; setB(e.x, e.y, e.z, CMP, m); api.ui.toast(m & 4 ? 'Komparator: Abziehen' : 'Komparator: Vergleichen'); dirty = true; return false; } });
+  let cmpT2 = 0; api.on('tick', dt => { cmpT2 -= dt; if (cmpT2 > 0) return; cmpT2 = .5; for (const k of COMP) { const [x, y, z] = k.split(',').map(Number); if (getB(x, y, z) === CMP) { dirty = true; break; } } });
+  Blockwelt.redstone = { powerAt, weak, strong, COMP, EXT, addComponent(id, def) { EXT.set(id, def); RS.add(id); }, ids: { WIRE, ORE, RBLOCK, TON, TOFF, LEVER, REP, LOFF, LON, PIST, STICKY, HEAD, NOTE, DAY, OBS, CMP } };
 });

@@ -35,3 +35,7 @@ function worldImport() { const inp = document.createElement('input'); inp.type =
       .catch(e => toast('Import fehlgeschlagen: ' + e.message)); }; inp.click(); }
 let autoT = 300, warned = false; setInterval(() => { if (typeof WORLD_READY === 'undefined' || !WORLD_READY || !started || NET.client) return; autoT -= 5; if (autoT <= 0) { autoT = 300; saveGame(); snapThumb(); addChat('Automatisch gespeichert', '#8a8'); }
   const u = storageUse(); if (u > 4.4e6 && !warned) { warned = true; toast('Speicher fast voll (' + (u / 1048576).toFixed(1) + ' MB) – exportiere oder lösche alte Welten'); } }, 5000);
+
+// Welt als Datenpaket (für Host-Übergabe): Spielstand + Mod-Daten dieser Welt
+function worldPack(id) { const save = localStorage.getItem(skeyOf(id)); if (!save) return null; const seed = String(JSON.parse(save).seed); const extra = {}; for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i); if (k.startsWith('bw-mod-') && k.includes(seed)) extra[k] = localStorage.getItem(k); } const w = worldList().find(x => x.id === id) || { name: 'Welt' }; return { blockwelt: 1, name: w.name, meta: w, save, extra }; }
+function worldUnpack(d, name) { const id = 'w' + Date.now().toString(36); localStorage.setItem(skeyOf(id), d.save); for (const k in d.extra || {}) localStorage.setItem(k, d.extra[k]); const L = worldList(); L.push(Object.assign({}, d.meta || {}, { id, name: name || d.name || 'Welt', last: Date.now() })); worldSaveList(L); return id; }

@@ -25,8 +25,8 @@ Blockwelt.mod({ id: 'kabel', name: 'Strom & Kabel', version: '1.0', author: 'Blo
   api.addBlock(ORE, 'kupfererz', 'Kupfererz', { tex: oreT, hard: 3, tool: 'pick', tier: 1, snd: 'stone', price: [0, 2] });
   const INGOT = api.itemDef({ id: 390, key: 'kupferbarren', name: 'Kupferbarren', price: [6, 1.5], icon: (g, d) => { d.poly(g, [[4, 20], [12, 12], [28, 12], [20, 20]], CU, true, 517); d.poly(g, [[4, 20], [20, 20], [20, 25], [4, 25]], sc(CU, .75), true, 518); d.poly(g, [[20, 20], [28, 12], [28, 17], [20, 25]], sc(CU, .6), true, 519); } });
   api.smelt(ORE, INGOT); SMELT[ORE] = INGOT;
-  const conducts = t => t === CABLE || t === SOLAR || t === GEN || t === BAT || t === SWITCH || LAMPS[t] !== undefined || CONS_IDS.has(t);
-  const CONS_IDS = new Set();
+  const conducts = t => t === CABLE || t === SOLAR || t === GEN || t === BAT || t === SWITCH || LAMPS[t] !== undefined || CONS_IDS.has(t) || SUP_IDS.has(t);
+  const CONS_IDS = new Set(); const SUP_IDS = new Map(); // Erzeuger-Blöcke anderer Mods: id -> fn(x,y,z) => Strom/s
   const cableBoxes = (x, y, z) => { const L = [[6 * P, 6 * P, 6 * P, 10 * P, 10 * P, 10 * P]]; if (x === undefined) return L.concat([[0, 6 * P, 6 * P, 1, 10 * P, 10 * P]]);
     D6.forEach(([dx, dy, dz], i) => { const t = getB(x + dx, y + dy, z + dz); if (!conducts(t)) return; const b = [6 * P, 6 * P, 6 * P, 10 * P, 10 * P, 10 * P]; const ax = i >> 1; if (i & 1) b[ax] = 0; else b[ax + 3] = 1; L.push(b); }); return L; };
   api.addBlock(CABLE, 'kupferkabel', 'Kupferkabel', { tex: cuT, opaque: false, solid: true, shape: 'boxes', hard: .3, snd: 'wool', price: [2, .3], boxFn: (m, x, y, z) => cableBoxes(x, y, z) },
@@ -94,7 +94,7 @@ Blockwelt.mod({ id: 'kabel', name: 'Strom & Kabel', version: '1.0', author: 'Blo
         else if (t === GEN) { net.gens.push(k); if ((ST.fuel[k] || 0) > 0) net.sup += 8; }
         else if (t === BAT) net.bats.push(k);
         else if (LAMPS[t] !== undefined) { net.lamps.push([x, y, z, t]); net.dem += .5; }
-        if (CONS.has(k)) net.dem += CONS.get(k);
+        if (CONS.has(k)) net.dem += CONS.get(k); if (SUP_IDS.has(t)) { try { net.sup += +SUP_IDS.get(t)(x, y, z) || 0; } catch (er) { } }
         if (LAMPS[t] !== undefined) continue; // Lampen sind Endpunkte
         for (const [dx, dy, dz] of D6) { const nx = x + dx, ny = y + dy, nz = z + dz, nk = pk(nx, ny, nz); if (seen.has(nk)) continue; const nt = getB(nx, ny, nz); if (!isNode(nt)) continue; if (nt === SWITCH && !(getM(nx, ny, nz) & 4)) continue; seen.add(nk); q.push([nx, ny, nz]); } }
       // Energiebilanz
@@ -119,6 +119,8 @@ Blockwelt.mod({ id: 'kabel', name: 'Strom & Kabel', version: '1.0', author: 'Blo
   // ---------- Schnittstelle für andere Mods ----------
   Blockwelt.strom = {
     consumerBlock(id) { CONS_IDS.add(id); },
+    supplierBlock(id, fn) { SUP_IDS.set(id, fn); },
+    netAt(x, y, z) { return netOf(pk(x, y, z)); },
     consumer(x, y, z, need) { const k = pk(x, y, z); if (need > 0) CONS.set(k, need); else CONS.delete(k); NODES.add(k); },
     powered(x, y, z) { return POWERED.has(pk(x, y, z)); },
     ids: { ORE, CABLE, SOLAR, GEN, BAT, SWITCH, CEIL, STAND, PANEL, INGOT }

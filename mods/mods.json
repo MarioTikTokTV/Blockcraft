@@ -33,7 +33,9 @@
     "skyblock.js",
     "himmel.js",
     "fortschritt.js",
-    "begleiter.js"
+    "begleiter.js",
+    "technik.js",
+    "gruppe.js"
   ],
   "packs": {
     "exnihilo": {

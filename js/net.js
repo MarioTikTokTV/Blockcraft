@@ -12,20 +12,26 @@ const NET = {
     if ((!own || window.BW_TEST_ROOM) && window.claude && window.claude.use) { try { const room = await Promise.race([window.claude.use('room'), new Promise(r => setTimeout(() => r(null), 6000))]); if (room) return new RoomTransport(room); } catch (e) { } }
     return new PeerTransport();
   },
-  async startHost(guestCheats) {
-    const code = Array.from({ length: 6 }, () => 'ACDEFHJKLMNPQRTUVWXY3479'[Math.floor(Math.random() * 24)]).join('');
+  async startHost(guestCheats, fixed) {
+    const code = fixed || Array.from({ length: 6 }, () => 'ACDEFHJKLMNPQRTUVWXY3479'[Math.floor(Math.random() * 24)]).join('');
     this.tr = await this.transport(); this.tr.onmsg = (from, m) => this.onHostMsg(from, m); this.tr.onleave = id => this.dropClient(id);
     await this.tr.host(code); this.code = code; this.active = this.host = true; this.client = false; this.guestCheats = !!guestCheats; this.clients = {}; this.players = {}; this.hostName = myName();
     sysMsg('Server gestartet! Code: ' + code + '  – Freunde geben ihn unter „Multiplayer → Beitreten“ ein.'); showNetBadge(); return code;
   },
   async join(code, name) {
-    code = code.trim().toUpperCase(); if (!/^[A-Z0-9]{6}$/.test(code)) throw new Error('Der Code hat 6 Zeichen');
-    this.tr = await this.transport(); this.tr.onmsg = (from, m) => this.onClientMsg(m); this.tr.onleave = id => { if (id === 'host') this.lost(); };
+    code = code.trim().toUpperCase(); if (!/^[A-Z0-9]{6}$/.test(code)) throw new Error('Der Code hat 6 Zeichen'); this._noLost = false;
+    this.tr = await this.transport(); this.tr.onmsg = (from, m) => this.onClientMsg(m); this.tr.onleave = id => { if (id === 'host' && !this._noLost) this.lost(); };
     await this.tr.join(code); this.code = code; this.client = this.active = true; this.host = false;
     return new Promise((res, rej) => { this._welcome = res; this.send({ t: 'hello', name, ver: NET_VER }); setTimeout(() => rej(new Error('Der Server antwortet nicht')), 15000); });
   },
   leave() { try { this.tr && this.tr.close(); } catch (e) { } this.active = this.host = this.client = false; this.players = {}; this.clients = {}; clearAvatars(); showNetBadge(); },
-  lost() { if (!this.client) return; this.leave(); errMsg('Verbindung zum Server verloren.'); setTimeout(() => { const s = loadGame(); startWorld(s); pause(); }, 300); },
+  lost() { if (!this.client) return; const code = this.code; this._keep = this._keep || keepState(); this.leave(); if (!code) { this._keep = null; errMsg('Verbindung zum Server verloren.'); setTimeout(() => { const s = loadGame(); startWorld(s); pause(); }, 300); return; }
+    sysMsg(this._newHost ? 'Der Server zieht um zu ' + this._newHost + ' – verbinde neu …' : 'Verbindung verloren – versuche neu zu verbinden …'); this.rejoin(code); },
+  rejoin(code, tries = 18) { let n = 0; const go = async () => { if (this.active) return; n++; try { await this.join(code, myName()); this._newHost = null; okMsg('Wieder verbunden!'); } catch (e) { this.leave(); if (n < tries) { if (n % 3 === 0) sysMsg('Neuer Verbindungsversuch (' + n + '/' + tries + ') …'); setTimeout(go, 4000); } else { this._keep = null; errMsg('Server nicht mehr erreichbar.'); const s = loadGame(); startWorld(s); pause(); } } }; setTimeout(go, 1500); },
+  // Host-Übergabe: die Welt geht an einen Mitspieler, der unter demselben Code weiter hostet; alle verbinden sich neu
+  handover(name) { if (!this.host) throw new Error('Nur der Host kann den Server übergeben'); const id = this.idByName(name); if (!id) throw new Error('Spieler nicht online'); const target = this.clients[id].name; saveGame(); const pack = worldPack(WID); if (!pack) throw new Error('Kein Spielstand');
+    this.sendTo(id, { t: 'handover', pack, code: this.code, from: myName(), cheats: this.guestCheats }); this.broadcast({ t: 'newhost', name: target }, id); sysMsg('Server wird an ' + target + ' übergeben …'); const code = this.code;
+    setTimeout(() => { this._keep = keepState(); this.leave(); this._newHost = target; sysMsg('Du bist jetzt Gast bei ' + target + '.'); this.rejoin(code); }, 3000); },
   send(m) { if (this.tr) this.tr.send(this.host ? '*' : 'host', m); },
   sendTo(id, m) { if (this.tr) this.tr.send(id, m); },
   broadcast(m, except) { if (this.tr) this.tr.send('*', m, except); },
@@ -45,7 +51,8 @@ const NET = {
       let name = String(m.name || 'Gast').replace(/[^\wäöüÄÖÜß-]/g, '').slice(0, 16) || 'Gast'; const taken = n => n.toLowerCase() === myName().toLowerCase() || Object.values(this.clients).some(x => x.name.toLowerCase() === n.toLowerCase());
       let base = name, i = 2; while (taken(name)) name = base + i++;
       this.clients[from] = { name, p: [player.spawn[0], player.spawn[1], player.spawn[2], 0, 0], gm: 0 };
-      this.sendTo(from, { t: 'welcome', name, seed: SEED, wtype: WTYPE, pack: curPack(), mods: [...MODS], meta: [...META], dayT, rules: RULES, diff: DIFF, cheats: this.guestCheats, host: myName(), spawn: player.spawn, acct: pubAcct(acctOf(name)), ver: NET_VER });
+      ECO.pinv = ECO.pinv || {}; const saved = ECO.pinv[name.toLowerCase()] || null;
+      this.sendTo(from, { t: 'welcome', saved, name, seed: SEED, wtype: WTYPE, pack: curPack(), mods: [...MODS], meta: [...META], dayT, rules: RULES, diff: DIFF, cheats: this.guestCheats, host: myName(), spawn: player.spawn, acct: pubAcct(acctOf(name)), ver: NET_VER });
       sysMsg(name + ' ist dem Server beigetreten.'); this.broadcast({ t: 'chat', line: name + ' ist dem Server beigetreten.', col: '#ffe27a' }, from); EV.emit('join', { name }); return;
     }
     if (!c) return;
@@ -55,6 +62,7 @@ const NET = {
       case 'chat': { const text = String(m.text || '').slice(0, 256); if (!EV.emit('chat', { text, from: c.name })) break; const line = m.raw ? text : '<' + (window.CHATTAG ? CHATTAG(c.name) : '') + c.name + '> ' + text; addChat(line); this.broadcast({ t: 'chat', line }); break; }
       case 'pm': { const text = String(m.text || '').slice(0, 256); if (String(m.to).toLowerCase() === myName().toLowerCase()) { addChat('[' + c.name + ' → dir] ' + text, '#f0c8ff'); break; } const id = this.idByName(m.to); if (id) this.sendTo(id, { t: 'chat', line: '[' + c.name + ' → dir] ' + text, col: '#f0c8ff' }); else this.sendTo(from, { t: 'chat', line: 'Spieler nicht online', col: '#ff8a7a' }); break; }
       case 'eco': { const r = ecoOp(c.name, String(m.op), m.a || {}); if (r.notify) r.notify.forEach(n => this.notify(n.to, n.msg)); delete r.notify; this.sendTo(from, { t: 'ecoR', q: m.q, r }); break; }
+      case 'keep': if (m.k && Array.isArray(m.k.inv) && m.k.inv.length === 36) { ECO.pinv = ECO.pinv || {}; ECO.pinv[c.name.toLowerCase()] = m.k; } break;
       case 'setweather': if (this.guestCheats) setWeather(!!m.rain); break;
       case 'settime': if (this.guestCheats && Number.isFinite(m.v)) { dayT = ((m.v % 1) + 1) % 1; this.broadcast({ t: 'time', v: dayT }); } break;
       default: EV.emit('netHost', { from, c, m });
@@ -73,10 +81,18 @@ const NET = {
         resetWorld(m.seed); WTYPE = m.wtype; extReset(); m.mods.forEach(([k, v]) => MODS.set(k, v)); m.meta.forEach(([k, v]) => META.set(k, v)); dayT = m.dayT; Object.assign(RULES, m.rules || {}); DIFF = m.diff ?? 2;
         player.spawn = m.spawn; player.p.set(...m.spawn); player.inv = Array(36).fill(null); player.hp = 20; player.food = 20; player.alive = true; player.gm = 0;
         prepareWorld(); updModeHud(); sysMsg('Verbunden mit dem Server von ' + m.host + '. Viel Spaß!'); showNetBadge();
+        const keep = this._keep || m.saved; this._keep = null; if (keep) restoreState(keep); else
         if (WTYPE === 'sky') ecoDo('ishome').then(() => { giveStarter('guest'); addChat('Du bist auf der gemeinsamen Spawninsel. Eine eigene Insel bekommst du mit /is neu – Teams und Chunk-Claims auf der Karte (M).', '#ffe27a'); }); else giveStarter();
         if (this._welcome) this._welcome(); break;
       }
       case 'b': for (const b of m.l || []) this.applyBlock(b); break;
+      case 'newhost': this._newHost = m.name; sysMsg('Der Host übergibt den Server an ' + m.name + '. Gleich wird neu verbunden.'); break;
+      case 'handover': { sysMsg('Du übernimmst den Server von ' + m.from + '. Die Welt wird geladen …'); try { const d = m.pack; const o = JSON.parse(d.save); const eco = o.ext && o.ext.eco; const meK = myName(), oldK = m.from;
+          if (eco) { for (const map of ['accounts', 'islands']) { const M = eco[map]; if (!M) continue; const a = M['@ich'], b = M[meK]; if (a) M[oldK] = a; else delete M[oldK]; if (b) M['@ich'] = b; else delete M['@ich']; delete M[meK]; }
+            eco.pinv = eco.pinv || {}; eco.pinv[oldK.toLowerCase()] = { inv: o.inv, hp: o.hp, food: o.food, p: o.p }; delete eco.pinv[meK.toLowerCase()]; }
+          const k = keepState(); o.inv = k.inv; o.hp = k.hp; o.food = k.food; o.p = [k.p[0], k.p[1], k.p[2], player.yaw || 0, player.pitch || 0]; o.alive = true; d.save = JSON.stringify(o);
+          const id = worldUnpack(d, (d.name || 'Welt') + ' (von ' + oldK + ')'); localStorage.setItem('bw-cur', id); localStorage.setItem('bw-hostcode', JSON.stringify({ code: m.code, cheats: !!m.cheats })); } catch (e) { errMsg('Übernahme fehlgeschlagen: ' + e.message); break; }
+        this._noLost = true; WORLD_READY = false; this.leave(); setTimeout(() => location.reload(), 600); break; }
       case 'chat': addChat(String(m.line || ''), m.col); break;
       case 'pl': this.players = m.l || {}; break;
       case 'time': if (Number.isFinite(m.v)) dayT = m.v; if (typeof m.rain === 'boolean') WEATHER.rain = m.rain; break;
@@ -89,6 +105,7 @@ const NET = {
   tick(dt) {
     if (!this.active) return;
     this.bqT -= dt; if (this.bq.length && this.bqT <= 0) { this.bqT = .05; const l = this.bq.splice(0, 2000); if (this.host) this.broadcast({ t: 'b', l }); else this.send({ t: 'b', l }); }
+    this.keepT = (this.keepT || 0) - dt; if (this.client && this.keepT <= 0) { this.keepT = 15; this.send({ t: 'keep', k: keepState() }); }
     this.posT -= dt; if (this.posT <= 0 && this.client) { this.posT = .1; this.send({ t: 'pos', p: [+player.p.x.toFixed(2), +player.p.y.toFixed(2), +player.p.z.toFixed(2), +player.yaw.toFixed(2), +player.pitch.toFixed(2)], gm: player.gm, h: held() ? held().id : 0, s: SWINGN }); }
     if (this.host) {
       this.plT -= dt; if (this.plT <= 0) { this.plT = .1; const l = { host: { n: myName(), p: [+player.p.x.toFixed(2), +player.p.y.toFixed(2), +player.p.z.toFixed(2), +player.yaw.toFixed(2), +player.pitch.toFixed(2)], gm: player.gm, h: held() ? held().id : 0, s: SWINGN } }; for (const id in this.clients) l[id] = { n: this.clients[id].name, p: this.clients[id].p, gm: this.clients[id].gm, h: this.clients[id].h || 0, s: this.clients[id].s || 0 }; this.players = l; this.broadcast({ t: 'pl', l }); }
@@ -98,6 +115,8 @@ const NET = {
   }
 };
 
+function keepState() { return { inv: player.inv.map(s => s ? Object.assign({}, s) : null), hp: player.hp, food: player.food, p: [+player.p.x.toFixed(2), +player.p.y.toFixed(2), +player.p.z.toFixed(2)] }; }
+function restoreState(k) { if (Array.isArray(k.inv) && k.inv.length === 36) player.inv = k.inv.map(s => s && IT[s.id] ? s : null); if (k.hp > 0) player.hp = Math.min(20, k.hp); if (k.food >= 0) player.food = k.food; if (Array.isArray(k.p) && k.p.every(Number.isFinite)) player.p.set(k.p[0], k.p[1] + .1, k.p[2]); updHotbar(); updStats(); }
 class PeerTransport {
   async lib() { if (window.Peer) return; await new Promise((res, rej) => { const s = document.createElement('script'); s.src = 'https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js'; s.onload = res; s.onerror = () => rej(new Error('PeerJS konnte nicht geladen werden')); document.head.appendChild(s); }); }
   async host(code) { await this.lib(); this.conns = {}; await new Promise((res, rej) => { this.peer = new Peer('blockwelt-' + code); this.peer.on('open', res); this.peer.on('error', e => { if (!this.up) rej(new Error('Server-Start fehlgeschlagen: ' + e.type)); else console.warn('[PeerJS]', e.type); }); this.peer.on('open', () => this.up = true); });
