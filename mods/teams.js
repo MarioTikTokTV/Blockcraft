@@ -77,6 +77,8 @@ Blockwelt.mod({ id: 'teams', name: 'Teams & Chunks', version: '1.0', author: 'Bl
   function takePvp(m) { if (!player.alive) return; const f = { x: m.from[0], y: m.from[1], z: m.from[2] }; player.hurtT = 0; player.damage(m.n, f, false, 'pvp'); const dx = player.p.x - f.x, dz = player.p.z - f.z, d = Math.hypot(dx, dz) || 1; player.v.x += dx / d * 6; player.v.z += dz / d * 6; player.v.y = Math.max(player.v.y, 4);
     if (!player.alive) { const line = me() + ' wurde von ' + m.by + ' besiegt.'; if (NET.client) NET.send({ t: 'chat', text: line, raw: true }); else { addChat(line, '#ffb070'); NET.broadcast && NET.active && NET.broadcast({ t: 'chat', line, col: '#ffb070' }); } } }
   // Angriff auf andere Spieler (Avatare) – vor Kreaturen und Blöcken, wenn näher
+  // Zielt das Fadenkreuz auf einen Mitspieler? (dann wird geschlagen statt abgebaut)
+  window.avatarAim = () => { if (!NET.active || player.gm === 3) return false; const o = eye(), d = fwd(); let bt = 3.6; if (target && target.t < bt) bt = target.t; for (const id in avatars) { const a = avatars[id]; if (!a.g.visible) continue; const p = a.g.position; const h = rayBox(o, d, [p.x - .35, p.y, p.z - .35, p.x + .35, p.y + 1.85, p.z + .35]); if (h && h.t < bt) return true; } return false; };
   const _attack = attack;
   attack = function () {
     if (attackCd > 0 || !NET.active || player.gm === 3) return _attack();

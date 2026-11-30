@@ -33,7 +33,7 @@ const player = { p: new V3(), v: new V3(), hw: .3, h: 1.8, yaw: 0, pitch: 0, hp:
     if (!this.alive || this.hurtT > 0 || this.gm === 1 || this.gm === 3) return;
     if (mob) { if (DIFF === 0) return; n = Math.max(1, Math.round(n * [0, .5, 1, 1.5][DIFF])); }
     const dev = { n, from, mob, type: type || (mob ? 'mob' : 'other') }; if (!EV.emit('playerDamage', dev)) return; n = dev.n; if (n <= 0) { this.hurtT = .5; return; } this.hp -= n; this.hurtT = .5; this.exh += .1; sfx('hurt', null, .9); $('hurt').style.opacity = 1; setTimeout(() => $('hurt').style.opacity = 0, 180); camKick = .12;
-    if (from) { const dx = this.p.x - from.x, dz = this.p.z - from.z, d = Math.hypot(dx, dz) || 1; this.v.x += dx / d * 6; this.v.z += dz / d * 6; this.v.y = 5; }
+    if (from && from.p && from.p.isVector3) from = from.p; if (from && isFinite(from.x) && isFinite(from.z)) { const dx = this.p.x - from.x, dz = this.p.z - from.z, d = Math.hypot(dx, dz) || 1; this.v.x += dx / d * 6; this.v.z += dz / d * 6; this.v.y = 5; }
     if (this.hp <= 0) die(); updStats();
   } };
 let dayT = .03, DAYLEN = 600, RD = 4, SENS = .0025, camKick = 0;
@@ -438,7 +438,7 @@ function updatePlayer(dt) {
     updTarget();
     const s = held();
     if (lmb) {
-      if (targetMob) { attack(); mine = null; }
+      if (targetMob || (window.avatarAim && avatarAim())) { attack(); mine = null; }
       else if (target && pl.gm === 1) { if (attackCd <= 0) { attackCd = .2; swingT = .25; breakBlock(target.x, target.y, target.z, false); } mine = null; }
       else if (target && pl.gm === 0) {
         if (!mine || mine.x !== target.x || mine.y !== target.y || mine.z !== target.z) mine = { x: target.x, y: target.y, z: target.z, t: 0, snd: 0 };
@@ -539,7 +539,7 @@ function lockPointer() {
   setTimeout(() => { if (!document.pointerLockElement && running && !gui) fallbackLook = true; }, 400);
 }
 document.addEventListener('pointerlockchange', () => { locked = document.pointerLockElement === canvas; if (locked) fallbackLook = false; else if (running && !gui && !chatOpen && !setOpen && player.alive && !fallbackLook) pause(); });
-canvas.addEventListener('mousedown', e => { initAudio(); if (!running || gui || chatOpen) return; if (e.button === 1 && player.gm === 1 && target) { e.preventDefault(); const id = target.id === 25 ? 24 : target.id; if (IT[id]) { const i = player.inv.findIndex((q, j) => j < 9 && q && q.id === id); if (i >= 0) selectSlot(i); else { player.inv[player.sel] = { id, n: IT[id].stack }; updHotbar(); heldUpdate(); } } return; } if (!locked && !fallbackLook) { lockPointer(); return; } if (e.button === 0) { lmb = true; if (targetMob) attack(); } if (e.button === 2) { rmb = true; useCd = 0; } });
+canvas.addEventListener('mousedown', e => { initAudio(); if (!running || gui || chatOpen) return; if (e.button === 1 && player.gm === 1 && target) { e.preventDefault(); const id = target.id === 25 ? 24 : target.id; if (IT[id]) { const i = player.inv.findIndex((q, j) => j < 9 && q && q.id === id); if (i >= 0) selectSlot(i); else { player.inv[player.sel] = { id, n: IT[id].stack }; updHotbar(); heldUpdate(); } } return; } if (!locked && !fallbackLook) { lockPointer(); return; } if (e.button === 0) { lmb = true; if (targetMob || (window.avatarAim && avatarAim())) attack(); } if (e.button === 2) { rmb = true; useCd = 0; } });
 addEventListener('mouseup', e => { if (e.button === 0) lmb = false; if (e.button === 2) { rmb = false; rmbHeldUse = false; } });
 canvas.addEventListener('contextmenu', e => e.preventDefault());
 addEventListener('wheel', e => { if (running && !gui) selectSlot(player.sel + (e.deltaY > 0 ? 1 : -1)); }, { passive: true });
@@ -609,6 +609,7 @@ function frame() {
     if (RULES.doDaylightCycle) { const d0 = dayT; dayT = (dayT + dt / DAYLEN) % 1; if (dayT < d0 && !NET.client) { ECO.day = (ECO.day || 0) + 1; EV.emit('newDay', { day: ECO.day }); } }
     updatePlayer(dt);
     for (let i = mobs.length - 1; i >= 0; i--) if (mobs[i]) mobs[i].update(dt);
+    if (!isFinite(player.p.x + player.p.y + player.p.z) || !isFinite(player.v.x + player.v.y + player.v.z)) { player.v.set(0, 0, 0); if (player.okP) player.p.copy(player.okP); else player.p.set(...player.spawn); player.fallY = null; } else (player.okP || (player.okP = player.p.clone())).copy(player.p); // Schutz vor kaputter Position
     for (let i = arrows.length - 1; i >= 0; i--) arrows[i] && arrows[i].update(dt);
     for (let i = drops.length - 1; i >= 0; i--) drops[i] && drops[i].update(dt);
     updParticles(dt); furnaceTick(dt); modelTick(dt); fluidTick(dt); lavaTick(dt); dimTick(dt); spawnLoop(dt); extTick(dt);
